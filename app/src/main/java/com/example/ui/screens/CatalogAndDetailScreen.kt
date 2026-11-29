@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -81,10 +83,10 @@ import com.example.data.model.Product
 import com.example.data.model.ProductReview
 import com.example.data.model.WishlistItem
 import com.example.data.util.AppLanguage
+import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ProductVideoPlayer
-import com.example.ui.components.categoryIllustrationRes
 import com.example.ui.i18n.getStrings
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
@@ -111,6 +113,11 @@ fun CatalogScreen(
     val wishlistIds = wishlist.map { it.productId }.toSet()
     var sortMode by remember { mutableStateOf("NEWEST") }
     var inStockOnly by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(selectedCategoryId, maxPriceFilter, searchQuery, sortMode, inStockOnly) {
+        gridState.scrollToItem(0)
+    }
 
     val filtered = remember(products, searchQuery, selectedCategoryId, maxPriceFilter, sortMode, inStockOnly) {
         products.filter { p ->
@@ -162,10 +169,10 @@ fun CatalogScreen(
                         selected = selectedCategoryId == cat.id,
                         onClick = { onCategorySelect(if (selectedCategoryId == cat.id) null else cat.id) },
                         leadingIcon = {
-                            Image(
-                                painter = painterResource(id = categoryIllustrationRes(cat.id, cat.iconKey)),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                            CategoryAvatarImage(
+                                category = cat,
+                                modifier = Modifier.size(22.dp),
+                                shape = CircleShape
                             )
                         },
                         label = { Text(cat.localizedName(isTelugu)) }
@@ -241,6 +248,7 @@ fun CatalogScreen(
                 }
             } else {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(cols),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -291,8 +299,10 @@ fun ProductDetailScreen(
     var quantity by remember(product.id) { mutableIntStateOf(1) }
     var reviewRating by remember { mutableIntStateOf(5) }
     var reviewText by remember { mutableStateOf("") }
+    val detailListState = rememberLazyListState()
 
     LaunchedEffect(product.id) {
+        detailListState.scrollToItem(0)
         onRecordViewed(product.id)
     }
 
@@ -330,6 +340,9 @@ fun ProductDetailScreen(
     }
     val images = product.resolvedImageUrls().ifEmpty { listOf("") }
     val pagerState = rememberPagerState(pageCount = { images.size })
+    LaunchedEffect(product.id) {
+        pagerState.scrollToPage(0)
+    }
     val discount = product.computedDiscountPercent()
 
     Scaffold(
@@ -363,6 +376,7 @@ fun ProductDetailScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = detailListState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),

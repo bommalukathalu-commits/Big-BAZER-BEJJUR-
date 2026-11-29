@@ -78,11 +78,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +99,7 @@ import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.model.Category
 import com.example.data.model.Product
 import com.example.data.util.ImageProcessor
 import com.example.data.util.VideoProcessor
@@ -292,49 +295,157 @@ fun categoryIconFor(iconKey: String): ImageVector = when (iconKey.lowercase()) {
     else -> Icons.Default.Category
 }
 
-@DrawableRes
-fun categoryIllustrationRes(categoryId: String, iconKey: String): Int {
-    val idLower = categoryId.lowercase()
-    val keyLower = iconKey.lowercase()
+data class CategoryPhotoPreset(
+    val iconKey: String,
+    val label: String,
+    @DrawableRes val drawableRes: Int
+)
+
+val categoryPhotoPresets: List<CategoryPhotoPreset> = listOf(
+    CategoryPhotoPreset("toys", "Toys", R.drawable.img_cat_toys),
+    CategoryPhotoPreset("gift", "Gifts", R.drawable.img_cat_gifts),
+    CategoryPhotoPreset("diamond", "Ladies", R.drawable.img_cat_ladies),
+    CategoryPhotoPreset("watch", "Men's", R.drawable.img_cat_mens),
+    CategoryPhotoPreset("child", "Kids", R.drawable.img_cat_kids),
+    CategoryPhotoPreset("sparkles", "Bangles", R.drawable.img_cat_bangles),
+    CategoryPhotoPreset("beauty", "Beauty", R.drawable.img_cat_beauty),
+    CategoryPhotoPreset("kitchen", "Kitchen", R.drawable.img_cat_kitchen),
+    CategoryPhotoPreset("bottle", "Bottles", R.drawable.img_cat_bottles),
+    CategoryPhotoPreset("bucket", "Plastic", R.drawable.img_cat_plastic),
+    CategoryPhotoPreset("home", "Household", R.drawable.img_cat_household),
+    CategoryPhotoPreset("decor", "Decor", R.drawable.img_cat_decor),
+    CategoryPhotoPreset("photo", "Frames", R.drawable.img_cat_frames),
+    CategoryPhotoPreset("school", "School", R.drawable.img_cat_school),
+    CategoryPhotoPreset("electronics", "Electronics", R.drawable.img_cat_electronics),
+    CategoryPhotoPreset("footwear", "Footwear", R.drawable.img_cat_footwear),
+    CategoryPhotoPreset("clothing", "Clothing", R.drawable.img_cat_clothing),
+    CategoryPhotoPreset("snacks", "Snacks", R.drawable.img_cat_snacks),
+    CategoryPhotoPreset("store", "General", R.drawable.img_cat_general)
+)
+
+fun inferCategoryIconKey(nameEn: String, nameTe: String = ""): String {
+    val text = "$nameEn $nameTe".lowercase().trim()
+    if (text.isBlank()) return "store"
     return when {
-        keyLower == "toys" || idLower.contains("toy") -> R.drawable.ic_cat_toys
-        keyLower == "gift" || idLower.contains("gift") -> R.drawable.ic_cat_gifts
-        keyLower == "diamond" || idLower.contains("ladies") -> R.drawable.ic_cat_ladies
-        keyLower == "watch" || idLower.contains("mens") -> R.drawable.ic_cat_mens
-        keyLower == "child" || idLower.contains("kid") -> R.drawable.ic_cat_kids
-        keyLower == "store" || idLower.contains("general") -> R.drawable.ic_cat_general
-        keyLower == "bottle" || idLower.contains("bottle") -> R.drawable.ic_cat_bottles
-        keyLower == "photo" || idLower.contains("frame") -> R.drawable.ic_cat_frames
-        keyLower == "sparkles" || idLower.contains("bangle") -> R.drawable.ic_cat_bangles
-        keyLower == "home" || idLower.contains("household") -> R.drawable.ic_cat_household
-        keyLower == "bucket" || idLower.contains("plastic") -> R.drawable.ic_cat_plastic
-        keyLower == "kitchen" || idLower.contains("kitchen") -> R.drawable.ic_cat_kitchen
-        keyLower == "beauty" || idLower.contains("beauty") -> R.drawable.ic_cat_beauty
-        keyLower == "school" || idLower.contains("school") -> R.drawable.ic_cat_school
-        keyLower == "decor" || idLower.contains("decor") -> R.drawable.ic_cat_decor
-        else -> R.drawable.ic_cat_default
+        listOf("toy", "doll", "teddy", "puzzle", "car", "game", "play", "బొమ్మ", "ఆట").any { it in text } -> "toys"
+        listOf("gift", "present", "hamper", "birthday", "anniversary", "surprise", "బహుమతి", "గిఫ్ట్").any { it in text } -> "gift"
+        listOf("bangle", "bracelet", "kangan", "chudi", "గాజు").any { it in text } -> "sparkles"
+        listOf("ladies", "women", "female", "girl", "earring", "jhumka", "necklace", "jewel", "handbag", "purse", "clip", "లేడీస్", "మహిళ", "నగలు").any { it in text } -> "diamond"
+        listOf("mens", "men", "male", "boy", "watch", "wallet", "belt", "sunglass", "goggle", "మెన్స్", "పురుష", "వాచ్", "బెల్ట్").any { it in text } -> "watch"
+        listOf("kid", "child", "baby", "infant", "diaper", "పిల్ల", "బేబీ", "కిడ్స్").any { it in text } -> "child"
+        listOf("beauty", "cosmetic", "makeup", "lipstick", "cream", "lotion", "perfume", "soap", "shampoo", "powder", "face", "బ్యూటీ", "మేకప్", "క్రీమ్", "సబ్బు").any { it in text } -> "beauty"
+        listOf("bottle", "flask", "thermos", "sipper", "jug", "water", "బాటిల్", "ఫ్లాస్క్", "నీళ్ల").any { it in text } -> "bottle"
+        listOf("frame", "photo", "album", "portrait", "ఫోటో", "ఫ్రేమ్").any { it in text } -> "photo"
+        listOf("kitchen", "cook", "cookware", "pan", "vessel", "steel", "tiffin", "utensil", "plate", "spoon", "mixer", "వంట", "కిచెన్", "గిన్నె", "టిఫిన్").any { it in text } -> "kitchen"
+        listOf("plastic", "bucket", "mug", "tub", "basket", "container", "dabba", "organizer", "ప్లాస్టిక్", "బకెట్", "డబ్బా", "బాస్కెట్").any { it in text } -> "bucket"
+        listOf("household", "clean", "mop", "broom", "detergent", "surf", "wash", "home care", "గృహ", "క్లీన్", "చీపురు").any { it in text } -> "home"
+        listOf("decor", "decoration", "flower", "vase", "lamp", "diya", "pooja", "idol", "clock", "curtain", "అలంకరణ", "పూజ", "దీపం", "గడియారం").any { it in text } -> "decor"
+        listOf("school", "book", "notebook", "pen", "pencil", "stationery", "bag", "geometry", "study", "స్కూల్", "పుస్తక", "పెన్", "బ్యాగ్").any { it in text } -> "school"
+        listOf("electronic", "mobile", "phone", "charger", "earbud", "headphone", "speaker", "cable", "torch", "light", "bulb", "led", "fan", "మొబైల్", "ఎలక్ట్రానిక్", "చార్జర్", "లైట్").any { it in text } -> "electronics"
+        listOf("shoe", "slipper", "sandal", "footwear", "chappal", "heel", "boot", "చెప్పు", "షూ", "సాండల్").any { it in text } -> "footwear"
+        listOf("cloth", "saree", "kurti", "dress", "shirt", "pant", "tshirt", "t-shirt", "garment", "wear", "dupatta", "frock", "బట్ట", "చీర", "డ్రెస్", "షర్ట్").any { it in text } -> "clothing"
+        listOf("snack", "sweet", "chocolate", "biscuit", "cake", "candy", "chip", "dry fruit", "namkeen", "grocery", "kirana", "స్వీట్", "చాక్లెట్", "బిస్కెట్", "కిరాణా", "తిండి").any { it in text } -> "snacks"
+        else -> "store"
     }
 }
 
-fun categoryAccentColor(categoryId: String, iconKey: String): Color {
+@DrawableRes
+fun categoryIllustrationRes(
+    categoryId: String,
+    iconKey: String,
+    nameEn: String = "",
+    nameTe: String = ""
+): Int {
     val idLower = categoryId.lowercase()
     val keyLower = iconKey.lowercase()
+    val inferred = if (keyLower == "category" || keyLower.isBlank() || keyLower == "store") {
+        inferCategoryIconKey(nameEn, nameTe)
+    } else {
+        keyLower
+    }
     return when {
-        keyLower == "toys" || idLower.contains("toy") -> Color(0xFFEF4444)
-        keyLower == "gift" || idLower.contains("gift") -> Color(0xFFE11D48)
-        keyLower == "diamond" || idLower.contains("ladies") -> Color(0xFFEC4899)
-        keyLower == "watch" || idLower.contains("mens") -> Color(0xFF6366F1)
-        keyLower == "child" || idLower.contains("kid") -> Color(0xFF0284C7)
-        keyLower == "store" || idLower.contains("general") -> Color(0xFFEA580C)
-        keyLower == "bottle" || idLower.contains("bottle") -> Color(0xFF0D9488)
-        keyLower == "photo" || idLower.contains("frame") -> Color(0xFFB45309)
-        keyLower == "sparkles" || idLower.contains("bangle") -> Color(0xFFD97706)
-        keyLower == "home" || idLower.contains("household") -> Color(0xFF059669)
-        keyLower == "bucket" || idLower.contains("plastic") -> Color(0xFF2563EB)
-        keyLower == "kitchen" || idLower.contains("kitchen") -> Color(0xFFDC2626)
-        keyLower == "beauty" || idLower.contains("beauty") -> Color(0xFFDB2777)
-        keyLower == "school" || idLower.contains("school") -> Color(0xFF4F46E5)
-        keyLower == "decor" || idLower.contains("decor") -> Color(0xFF16A34A)
+        inferred == "toys" || idLower.contains("toy") -> R.drawable.img_cat_toys
+        inferred == "gift" || idLower.contains("gift") -> R.drawable.img_cat_gifts
+        inferred == "diamond" || idLower.contains("ladies") -> R.drawable.img_cat_ladies
+        inferred == "watch" || idLower.contains("mens") -> R.drawable.img_cat_mens
+        inferred == "child" || idLower.contains("kid") -> R.drawable.img_cat_kids
+        inferred == "bottle" || idLower.contains("bottle") -> R.drawable.img_cat_bottles
+        inferred == "photo" || idLower.contains("frame") -> R.drawable.img_cat_frames
+        inferred == "sparkles" || idLower.contains("bangle") -> R.drawable.img_cat_bangles
+        inferred == "home" || idLower.contains("household") -> R.drawable.img_cat_household
+        inferred == "bucket" || idLower.contains("plastic") -> R.drawable.img_cat_plastic
+        inferred == "kitchen" || idLower.contains("kitchen") -> R.drawable.img_cat_kitchen
+        inferred == "beauty" || idLower.contains("beauty") -> R.drawable.img_cat_beauty
+        inferred == "school" || idLower.contains("school") -> R.drawable.img_cat_school
+        inferred == "decor" || idLower.contains("decor") -> R.drawable.img_cat_decor
+        inferred == "electronics" || idLower.contains("electronic") -> R.drawable.img_cat_electronics
+        inferred == "footwear" || idLower.contains("footwear") -> R.drawable.img_cat_footwear
+        inferred == "clothing" || idLower.contains("cloth") -> R.drawable.img_cat_clothing
+        inferred == "snacks" || idLower.contains("snack") -> R.drawable.img_cat_snacks
+        inferred == "store" || idLower.contains("general") -> R.drawable.img_cat_general
+        else -> {
+            val byName = inferCategoryIconKey(nameEn, nameTe)
+            if (byName != "store") categoryIllustrationRes(categoryId, byName, "", "")
+            else R.drawable.img_cat_general
+        }
+    }
+}
+
+@Composable
+fun CategoryAvatarImage(
+    category: Category,
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape
+) {
+    val customUrl = category.imageUrl.trim()
+    if (customUrl.isNotBlank()) {
+        CloudProductImage(
+            imageUrl = customUrl,
+            contentDescription = category.nameEn,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(shape)
+        )
+    } else {
+        Image(
+            painter = painterResource(
+                id = categoryIllustrationRes(
+                    categoryId = category.id,
+                    iconKey = category.iconKey,
+                    nameEn = category.nameEn,
+                    nameTe = category.nameTe
+                )
+            ),
+            contentDescription = category.nameEn,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(shape)
+        )
+    }
+}
+
+fun categoryAccentColor(categoryId: String, iconKey: String, nameEn: String = "", nameTe: String = ""): Color {
+    val idLower = categoryId.lowercase()
+    val keyLower = iconKey.lowercase()
+    val effective = if (keyLower == "category" || keyLower.isBlank()) inferCategoryIconKey(nameEn, nameTe) else keyLower
+    return when {
+        effective == "toys" || idLower.contains("toy") -> Color(0xFFEF4444)
+        effective == "gift" || idLower.contains("gift") -> Color(0xFFE11D48)
+        effective == "diamond" || idLower.contains("ladies") -> Color(0xFFEC4899)
+        effective == "watch" || idLower.contains("mens") -> Color(0xFF6366F1)
+        effective == "child" || idLower.contains("kid") -> Color(0xFF0284C7)
+        effective == "store" || idLower.contains("general") -> Color(0xFFEA580C)
+        effective == "bottle" || idLower.contains("bottle") -> Color(0xFF0D9488)
+        effective == "photo" || idLower.contains("frame") -> Color(0xFFB45309)
+        effective == "sparkles" || idLower.contains("bangle") -> Color(0xFFD97706)
+        effective == "home" || idLower.contains("household") -> Color(0xFF059669)
+        effective == "bucket" || idLower.contains("plastic") -> Color(0xFF2563EB)
+        effective == "kitchen" || idLower.contains("kitchen") -> Color(0xFFDC2626)
+        effective == "beauty" || idLower.contains("beauty") -> Color(0xFFDB2777)
+        effective == "school" || idLower.contains("school") -> Color(0xFF4F46E5)
+        effective == "decor" || idLower.contains("decor") -> Color(0xFF16A34A)
+        effective == "electronics" -> Color(0xFF0EA5E9)
+        effective == "footwear" -> Color(0xFF9333EA)
+        effective == "clothing" -> Color(0xFFC026D3)
+        effective == "snacks" -> Color(0xFFD97706)
         else -> Color(0xFFF97316)
     }
 }

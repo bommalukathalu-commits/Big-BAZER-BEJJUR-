@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -95,8 +96,12 @@ import com.example.data.util.ImageProcessor
 import com.example.data.util.ProcessedImagePayload
 import com.example.data.util.ProcessedVideoPayload
 import com.example.data.util.VideoProcessor
+import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ImageCropEditorDialog
+import com.example.ui.components.categoryIllustrationRes
+import com.example.ui.components.categoryPhotoPresets
+import com.example.ui.components.inferCategoryIconKey
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
@@ -228,6 +233,7 @@ fun AdminPanelScreen(
                     categories = categories,
                     banners = banners,
                     coupons = coupons,
+                    onUploadImage = onUploadImage,
                     onInitDefaultCategories = onInitDefaultCategories,
                     onSaveCategory = onSaveCategory,
                     onSaveBanner = onSaveBanner,
@@ -1069,19 +1075,58 @@ private fun AdminCategoriesOffersTab(
     categories: List<Category>,
     banners: List<Banner>,
     coupons: List<Coupon>,
+    onUploadImage: suspend (String, ProcessedImagePayload, Int) -> Result<Pair<String, String>>,
     onInitDefaultCategories: () -> Unit,
     onSaveCategory: (Category, () -> Unit) -> Unit,
     onSaveBanner: (Banner, () -> Unit) -> Unit,
     onDeleteBanner: (String) -> Unit,
     onSaveCoupon: (Coupon, () -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
     var catEn by remember { mutableStateOf("") }
     var catTe by remember { mutableStateOf("") }
+    var manualIconKey by remember { mutableStateOf<String?>(null) }
+    var customCatImageUrl by remember { mutableStateOf("") }
+    var isUploadingCatPhoto by remember { mutableStateOf(false) }
+    var catPhotoError by remember { mutableStateOf("") }
+    var pendingCatCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val autoMatchedIconKey = remember(catEn, catTe) { inferCategoryIconKey(catEn, catTe) }
+    val activeIconKey = manualIconKey ?: autoMatchedIconKey
+
+    val catPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            catPhotoError = ""
+            scope.launch {
+                val bmp = ImageProcessor.decodeForPreview(context, uri = uri)
+                if (bmp != null) {
+                    pendingCatCropBitmap = bmp
+                } else {
+                    catPhotoError = "Could not open selected image."
+                }
+            }
+        }
+    }
+
     var couponCode by remember { mutableStateOf("") }
     var couponVal by remember { mutableStateOf("50") }
     var couponMin by remember { mutableStateOf("299") }
     var bannerTitleEn by remember { mutableStateOf("") }
     var bannerTitleTe by remember { mutableStateOf("") }
+
+    fun resetCategoryForm() {
+        editingCategory = null
+        catEn = ""
+        catTe = ""
+        manualIconKey = null
+        customCatImageUrl = ""
+        catPhotoError = ""
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -1089,27 +1134,189 @@ private fun AdminCategoriesOffersTab(
     ) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Categories (${categories.size})", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (editingCategory == null) "Categories (${categories.size})" else "Edit Category",
+                            fontWeight = FontWeight.Bold
+                        )
                         TextButton(onClick = onInitDefaultCategories) { Text("Restore 15 Defaults") }
                     }
-                    OutlinedTextField(value = catEn, onValueChange = { catEn = it }, label = { Text("New Category (English)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = catTe, onValueChange = { catTe = it }, label = { Text("కొత్త వర్గం (Telugu)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Button(
-                        onClick = {
-                            onSaveCategory(
-                                Category(
+                    OutlinedTextField(
+                        value = catEn,
+                        onValueChange = { catEn = it },
+                        label = { Text("Category Name (English)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_cat_name_en")
+                    )
+                    OutlinedTextField(
+                        value = catTe,
+                        onValueChange = { catTe = it },
+                        label = { Text("కొత్త వర్గం పేరు (Telugu)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_cat_name_te")
+                    )
+
+                    // Live auto-matched / custom Category Picture Preview + Photo Picker
+                    val previewCat = Category(
+                        id = editingCategory?.id.orEmpty(),
+                        nameEn = catEn,
+                        nameTe = catTe,
+                        iconKey = activeIconKey,
+                        imageUrl = customCatImageUrl
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            CategoryAvatarImage(
+                                category = previewCat,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = CircleShape
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (customCatImageUrl.isNotBlank()) {
+                                    "Custom Photo Selected"
+                                } else {
+                                    val label = categoryPhotoPresets.firstOrNull { it.iconKey == activeIconKey }?.label ?: "General"
+                                    if (manualIconKey == null) "Auto-matched Picture: $label" else "Selected Picture: $label"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        catPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                    enabled = !isUploadingCatPhoto,
+                                    modifier = Modifier.testTag("pick_cat_photo_btn")
+                                ) {
+                                    if (isUploadingCatPhoto) {
+                                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Uploading...")
+                                    } else {
+                                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Pick Photo")
+                                    }
+                                }
+                                if (customCatImageUrl.isNotBlank()) {
+                                    TextButton(onClick = { customCatImageUrl = "" }) {
+                                        Text("Use Preset", color = ErrorRed)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (catPhotoError.isNotBlank()) {
+                        Text(catPhotoError, color = ErrorRed, style = MaterialTheme.typography.labelSmall)
+                    }
+
+                    Text(
+                        text = "Or tap a store picture style (auto-matches by name):",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(categoryPhotoPresets, key = { it.iconKey }) { preset ->
+                            val isSelected = customCatImageUrl.isBlank() && activeIconKey == preset.iconKey
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    customCatImageUrl = ""
+                                    manualIconKey = preset.iconKey
+                                },
+                                leadingIcon = {
+                                    Image(
+                                        painter = androidx.compose.ui.res.painterResource(id = preset.drawableRes),
+                                        contentDescription = preset.label,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(22.dp).clip(CircleShape)
+                                    )
+                                },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val existingCat = editingCategory
+                                val catObj = Category(
+                                    id = existingCat?.id.orEmpty(),
                                     nameEn = catEn.trim(),
                                     nameTe = catTe.trim().ifBlank { catEn.trim() },
-                                    iconKey = "category",
-                                    sortOrder = (categories.size + 1).toLong(),
-                                    isActive = true
+                                    iconKey = activeIconKey,
+                                    imageUrl = customCatImageUrl.trim(),
+                                    sortOrder = existingCat?.sortOrder ?: (categories.size + 1).toLong(),
+                                    isActive = existingCat?.isActive ?: true,
+                                    createdAt = existingCat?.createdAt
                                 )
-                            ) { catEn = ""; catTe = "" }
-                        },
-                        enabled = catEn.isNotBlank()
-                    ) { Text("Add Category") }
+                                onSaveCategory(catObj) { resetCategoryForm() }
+                            },
+                            enabled = catEn.isNotBlank() && !isUploadingCatPhoto,
+                            modifier = Modifier.testTag("save_category_btn")
+                        ) {
+                            Text(if (editingCategory == null) "Add Category" else "Update Category")
+                        }
+                        if (editingCategory != null) {
+                            OutlinedButton(onClick = { resetCategoryForm() }) {
+                                Text("Cancel")
+                            }
+                        }
+                    }
+
+                    if (categories.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Existing Categories (tap Edit to change photo):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        categories.forEach { cat ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CategoryAvatarImage(
+                                    category = cat,
+                                    modifier = Modifier.size(36.dp),
+                                    shape = CircleShape
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cat.nameEn, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    if (cat.nameTe.isNotBlank() && cat.nameTe != cat.nameEn) {
+                                        Text(cat.nameTe, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        editingCategory = cat
+                                        catEn = cat.nameEn
+                                        catTe = cat.nameTe
+                                        manualIconKey = cat.iconKey.takeIf { it.isNotBlank() && it != "category" }
+                                        customCatImageUrl = cat.imageUrl
+                                        catPhotoError = ""
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit Category")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1183,5 +1390,38 @@ private fun AdminCategoriesOffersTab(
                 }
             }
         }
+    }
+
+    val catCropBmp = pendingCatCropBitmap
+    if (catCropBmp != null) {
+        ImageCropEditorDialog(
+            sourceBitmap = catCropBmp,
+            onDismiss = { pendingCatCropBitmap = null },
+            onConfirmCropped = { cropped ->
+                pendingCatCropBitmap = null
+                isUploadingCatPhoto = true
+                catPhotoError = ""
+                val catRefId = editingCategory?.id?.takeIf { it.isNotBlank() }
+                    ?: "cat_custom_${UUID.randomUUID().toString().take(8)}"
+                scope.launch {
+                    val payloadRes = ImageProcessor.compressForCloudUpload(cropped)
+                    if (payloadRes.isFailure) {
+                        catPhotoError = payloadRes.exceptionOrNull()?.localizedMessage ?: "Compression failed"
+                        isUploadingCatPhoto = false
+                        return@launch
+                    }
+                    onUploadImage(catRefId, payloadRes.getOrThrow(), 0).fold(
+                        onSuccess = { (_, cloudUrl) ->
+                            customCatImageUrl = cloudUrl
+                            isUploadingCatPhoto = false
+                        },
+                        onFailure = { err ->
+                            catPhotoError = err.localizedMessage ?: "Category photo upload failed"
+                            isUploadingCatPhoto = false
+                        }
+                    )
+                }
+            }
+        )
     }
 }

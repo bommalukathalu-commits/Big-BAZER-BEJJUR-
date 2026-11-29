@@ -351,38 +351,40 @@ private fun AuthenticatedStoreApp(
         is OverlayRoute.ProductDetail -> {
             val product = products.firstOrNull { it.id == route.productId }
             if (product != null) {
-                ProductDetailScreen(
-                    product = product,
-                    allProducts = products,
-                    language = language,
-                    isWishlisted = wishlist.any { it.productId == product.id },
-                    wishlistIds = wishlist.map { it.productId }.toSet(),
-                    whatsappNumber = shopSettings.whatsappNumber,
-                    reviewsFlow = vm.observeReviews(product.id),
-                    onBack = { overlay = OverlayRoute.None },
-                    onRecordViewed = vm::recordRecentlyViewed,
-                    onToggleWishlist = vm::toggleWishlist,
-                    onAddToCart = { prod, qty, color, size, buyNow ->
-                        vm.addToCart(prod, qty, color, size) {
-                            if (buyNow) {
-                                currentTab = MainTab.CART
-                                overlay = OverlayRoute.Checkout
+                key(route.productId) {
+                    ProductDetailScreen(
+                        product = product,
+                        allProducts = products,
+                        language = language,
+                        isWishlisted = wishlist.any { it.productId == product.id },
+                        wishlistIds = wishlist.map { it.productId }.toSet(),
+                        whatsappNumber = shopSettings.whatsappNumber,
+                        reviewsFlow = vm.observeReviews(product.id),
+                        onBack = { overlay = OverlayRoute.None },
+                        onRecordViewed = vm::recordRecentlyViewed,
+                        onToggleWishlist = vm::toggleWishlist,
+                        onAddToCart = { prod, qty, color, size, buyNow ->
+                            vm.addToCart(prod, qty, color, size) {
+                                if (buyNow) {
+                                    currentTab = MainTab.CART
+                                    overlay = OverlayRoute.Checkout
+                                }
                             }
+                        },
+                        onSubmitReview = { rating, comment -> vm.submitReview(product.id, rating, comment) },
+                        onProductClick = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
+                        onShareProduct = { prod ->
+                            val pName = prod.localizedName(language == AppLanguage.TELUGU)
+                            val storeTitle = shopSettings.shopName.ifBlank { "BIG BAZER BEJJUR" }
+                            shareTarget = ShareTarget(
+                                title = pName,
+                                subtitle = "₹${prod.sellingPrice.toInt()} • $storeTitle",
+                                qrContent = APP_SHARE_LINK,
+                                shareMessage = "Check out $pName for ₹${prod.sellingPrice.toInt()} on $storeTitle! Download app: $APP_SHARE_LINK"
+                            )
                         }
-                    },
-                    onSubmitReview = { rating, comment -> vm.submitReview(product.id, rating, comment) },
-                    onProductClick = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
-                    onShareProduct = { prod ->
-                        val pName = prod.localizedName(language == AppLanguage.TELUGU)
-                        val storeTitle = shopSettings.shopName.ifBlank { "BIG BAZER BEJJUR" }
-                        shareTarget = ShareTarget(
-                            title = pName,
-                            subtitle = "₹${prod.sellingPrice.toInt()} • $storeTitle",
-                            qrContent = APP_SHARE_LINK,
-                            shareMessage = "Check out $pName for ₹${prod.sellingPrice.toInt()} on $storeTitle! Download app: $APP_SHARE_LINK"
-                        )
-                    }
-                )
+                    )
+                }
             } else {
                 overlay = OverlayRoute.None
             }

@@ -79,10 +79,10 @@ import com.example.data.model.ShopSettings
 import com.example.data.model.WishlistItem
 import com.example.data.util.AppLanguage
 import com.example.data.util.AppUpdateInfo
+import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ProductCard
 import com.example.ui.components.categoryAccentColor
-import com.example.ui.components.categoryIllustrationRes
 import com.example.ui.i18n.getStrings
 
 @Composable
@@ -384,7 +384,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(categories.filter { it.isActive }, key = { it.id }) { category ->
-                        val accent = categoryAccentColor(category.id, category.iconKey)
+                        val accent = categoryAccentColor(category.id, category.iconKey, category.nameEn, category.nameTe)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -394,27 +394,22 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = accent.copy(alpha = 0.14f),
-                                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
-                                tonalElevation = 2.dp,
-                                modifier = Modifier.size(68.dp)
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(2.dp, accent.copy(alpha = 0.55f)),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier.size(74.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Image(
-                                        painter = painterResource(
-                                            id = categoryIllustrationRes(category.id, category.iconKey)
-                                        ),
-                                        contentDescription = category.localizedName(isTelugu),
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                }
+                                CategoryAvatarImage(
+                                    category = category,
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = CircleShape
+                                )
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = category.localizedName(isTelugu),
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis

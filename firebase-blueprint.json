@@ -59,6 +59,7 @@
         "nameEn": { "type": "string" },
         "nameTe": { "type": "string" },
         "iconKey": { "type": "string" },
+        "imageUrl": { "type": "string", "description": "Optional custom cloudimg:// or https:// category picture URL" },
         "sortOrder": { "type": "integer" },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },

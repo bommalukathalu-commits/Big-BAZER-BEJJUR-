@@ -94,6 +94,7 @@ service cloud.firestore {
       return data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 80 &&
              data.nameTe is string && data.nameTe.size() >= 1 && data.nameTe.size() <= 120 &&
              data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             isOptString(data, 'imageUrl', 600) &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
              data.isActive is bool &&
              validTs(data.createdAt) && validTs(data.updatedAt);
