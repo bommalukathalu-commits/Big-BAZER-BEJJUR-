@@ -305,8 +305,34 @@ private fun AuthenticatedStoreApp(
     val cloudDiagnostics by vm.cloudDiagnostics.collectAsStateWithLifecycle()
     val isQuotaExceeded by vm.isQuotaExceeded.collectAsStateWithLifecycle()
 
-    var currentTab by remember { mutableStateOf(MainTab.HOME) }
-    var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+    var tabStack by remember { mutableStateOf(listOf(MainTab.HOME)) }
+    val currentTab = tabStack.lastOrNull() ?: MainTab.HOME
+    var overlayStack by remember { mutableStateOf<List<OverlayRoute>>(emptyList()) }
+    val overlay = overlayStack.lastOrNull() ?: OverlayRoute.None
+
+    fun navigateToTab(tab: MainTab) {
+        if (tab == MainTab.HOME) {
+            tabStack = listOf(MainTab.HOME)
+        } else if (tabStack.lastOrNull() != tab) {
+            tabStack = tabStack.filterNot { it == tab } + tab
+        }
+    }
+
+    fun pushOverlay(route: OverlayRoute) {
+        if (route != OverlayRoute.None && overlayStack.lastOrNull() != route) {
+            overlayStack = overlayStack + route
+        }
+    }
+
+    fun popOverlay() {
+        if (overlayStack.isNotEmpty()) {
+            overlayStack = overlayStack.dropLast(1)
+        }
+    }
+
+    fun clearOverlays() {
+        overlayStack = emptyList()
+    }
 
     LaunchedEffect(overlay) {
         vm.setAdminConsoleOpen(overlay == OverlayRoute.AdminPanel)
@@ -343,15 +369,17 @@ private fun AuthenticatedStoreApp(
         }
     }
 
-    if (overlay != OverlayRoute.None) {
-        BackHandler { overlay = OverlayRoute.None }
+    if (overlayStack.isNotEmpty()) {
+        BackHandler { popOverlay() }
+    } else if (tabStack.size > 1) {
+        BackHandler { tabStack = tabStack.dropLast(1) }
     }
 
     when (val route = overlay) {
         is OverlayRoute.ProductDetail -> {
             val product = products.firstOrNull { it.id == route.productId }
             if (product != null) {
-                key(route.productId) {
+                key("${overlayStack.size}_${route.productId}") {
                     ProductDetailScreen(
                         product = product,
                         allProducts = products,
@@ -360,19 +388,19 @@ private fun AuthenticatedStoreApp(
                         wishlistIds = wishlist.map { it.productId }.toSet(),
                         whatsappNumber = shopSettings.whatsappNumber,
                         reviewsFlow = vm.observeReviews(product.id),
-                        onBack = { overlay = OverlayRoute.None },
+                        onBack = ::popOverlay,
                         onRecordViewed = vm::recordRecentlyViewed,
                         onToggleWishlist = vm::toggleWishlist,
                         onAddToCart = { prod, qty, color, size, buyNow ->
                             vm.addToCart(prod, qty, color, size) {
                                 if (buyNow) {
-                                    currentTab = MainTab.CART
-                                    overlay = OverlayRoute.Checkout
+                                    navigateToTab(MainTab.CART)
+                                    pushOverlay(OverlayRoute.Checkout)
                                 }
                             }
                         },
                         onSubmitReview = { rating, comment -> vm.submitReview(product.id, rating, comment) },
-                        onProductClick = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
+                        onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
                         onShareProduct = { prod ->
                             val pName = prod.localizedName(language == AppLanguage.TELUGU)
                             val storeTitle = shopSettings.shopName.ifBlank { "BIG BAZER BEJJUR" }
@@ -386,7 +414,7 @@ private fun AuthenticatedStoreApp(
                     )
                 }
             } else {
-                overlay = OverlayRoute.None
+                popOverlay()
             }
             return
         }
@@ -399,14 +427,14 @@ private fun AuthenticatedStoreApp(
                 isBusy = isBusy,
                 defaultName = userProfile?.displayName.orEmpty(),
                 defaultPhone = userProfile?.phone.orEmpty(),
-                onBack = { overlay = OverlayRoute.None },
+                onBack = ::popOverlay,
                 onSaveAddress = vm::saveAddress,
                 onPlaceOrder = vm::placeOrder,
                 onUpdateOrderPayment = vm::updateOrderPaymentOutcome,
                 onFormatWhatsAppMessage = vm::formatWhatsAppMessage,
                 onDoneToOrders = {
-                    overlay = OverlayRoute.None
-                    currentTab = MainTab.ORDERS
+                    clearOverlays()
+                    navigateToTab(MainTab.ORDERS)
                 }
             )
             return
@@ -430,7 +458,7 @@ private fun AuthenticatedStoreApp(
                     isBusy = isBusy,
                     cloudDiagnostics = cloudDiagnostics,
                     snackbarHostState = snackbarHostState,
-                    onBack = { overlay = OverlayRoute.None },
+                    onBack = ::popOverlay,
                     onUploadImage = vm::uploadSingleProductImage,
                     onUploadVideo = vm::uploadSingleProductVideo,
                     onSaveProduct = { prod, preferredNewId, onSaved -> vm.saveProduct(prod, onSaved, preferredNewId) },
@@ -454,7 +482,7 @@ private fun AuthenticatedStoreApp(
                 )
                 return
             } else {
-                overlay = OverlayRoute.None
+                popOverlay()
             }
         }
         OverlayRoute.None -> Unit
@@ -481,7 +509,7 @@ private fun AuthenticatedStoreApp(
                         navItems.forEach { (tab, label, icon) ->
                             NavigationBarItem(
                                 selected = currentTab == tab,
-                                onClick = { currentTab = tab },
+                                onClick = { navigateToTab(tab) },
                                 icon = {
                                     if (tab == MainTab.CART && cartBadgeCount > 0) {
                                         BadgedBox(badge = { Badge { Text("$cartBadgeCount") } }) {
@@ -509,7 +537,7 @@ private fun AuthenticatedStoreApp(
                         navItems.forEach { (tab, label, icon) ->
                             NavigationRailItem(
                                 selected = currentTab == tab,
-                                onClick = { currentTab = tab },
+                                onClick = { navigateToTab(tab) },
                                 icon = {
                                     if (tab == MainTab.CART && cartBadgeCount > 0) {
                                         BadgedBox(badge = { Badge { Text("$cartBadgeCount") } }) {
@@ -558,29 +586,29 @@ private fun AuthenticatedStoreApp(
                             onLanguageChange(if (language == AppLanguage.TELUGU) AppLanguage.ENGLISH else AppLanguage.TELUGU)
                         },
                         onSearchChange = vm::setSearchQuery,
-                        onSearchSubmit = { currentTab = MainTab.CATALOG },
+                        onSearchSubmit = { navigateToTab(MainTab.CATALOG) },
                         onCategoryClick = { catId ->
                             vm.selectCategory(catId)
-                            currentTab = MainTab.CATALOG
+                            navigateToTab(MainTab.CATALOG)
                         },
-                        onProductClick = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
+                        onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
                         onToggleWishlist = vm::toggleWishlist,
                         onQuickAdd = { prod -> vm.addToCart(prod) },
                         onApplyCoupon = { code ->
                             vm.applyCouponCode(code)
-                            currentTab = MainTab.CART
+                            navigateToTab(MainTab.CART)
                         },
-                        onOpenNotifications = { currentTab = MainTab.ACCOUNT },
+                        onOpenNotifications = { navigateToTab(MainTab.ACCOUNT) },
                         onShareApp = openAppShareDialog,
                         onViewAllCatalog = {
                             vm.selectCategory(null)
                             vm.setMaxPriceFilter(null)
-                            currentTab = MainTab.CATALOG
+                            navigateToTab(MainTab.CATALOG)
                         },
                         onBudgetClick = { cap ->
                             vm.selectCategory(null)
                             vm.setMaxPriceFilter(cap)
-                            currentTab = MainTab.CATALOG
+                            navigateToTab(MainTab.CATALOG)
                         },
                         availableUpdate = availableUpdate,
                         onUpdateApp = {
@@ -592,10 +620,10 @@ private fun AuthenticatedStoreApp(
                             vm.selectCategory(null)
                             vm.setMaxPriceFilter(null)
                             vm.setSearchQuery(term)
-                            currentTab = MainTab.CATALOG
+                            navigateToTab(MainTab.CATALOG)
                         },
-                        onOpenOrders = { currentTab = MainTab.ORDERS },
-                        onOpenWishlist = { currentTab = MainTab.ACCOUNT }
+                        onOpenOrders = { navigateToTab(MainTab.ORDERS) },
+                        onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) }
                     )
                     MainTab.CATALOG -> CatalogScreen(
                         language = language,
@@ -608,7 +636,7 @@ private fun AuthenticatedStoreApp(
                         onSearchChange = vm::setSearchQuery,
                         onCategorySelect = vm::selectCategory,
                         onMaxPriceChange = vm::setMaxPriceFilter,
-                        onProductClick = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
+                        onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
                         onToggleWishlist = vm::toggleWishlist,
                         onQuickAdd = { prod -> vm.addToCart(prod) }
                     )
@@ -623,8 +651,8 @@ private fun AuthenticatedStoreApp(
                         onRemoveItem = vm::removeFromCart,
                         onApplyCoupon = vm::applyCouponCode,
                         onRemoveCoupon = vm::removeCoupon,
-                        onProceedToCheckout = { overlay = OverlayRoute.Checkout },
-                        onBrowseStore = { currentTab = MainTab.CATALOG }
+                        onProceedToCheckout = { pushOverlay(OverlayRoute.Checkout) },
+                        onBrowseStore = { navigateToTab(MainTab.CATALOG) }
                     )
                     MainTab.ORDERS -> OrdersScreen(
                         language = language,
@@ -636,7 +664,7 @@ private fun AuthenticatedStoreApp(
                         onFormatWhatsAppMessage = vm::formatWhatsAppMessage,
                         onReorder = { order ->
                             vm.reorderFromOrder(order) {
-                                currentTab = MainTab.CART
+                                navigateToTab(MainTab.CART)
                             }
                         }
                     )
@@ -657,8 +685,8 @@ private fun AuthenticatedStoreApp(
                         onDeleteAddress = vm::deleteAddress,
                         onMarkNotificationRead = vm::markNotificationRead,
                         onSubmitTicket = vm::submitSupportTicket,
-                        onOpenProduct = { pid -> overlay = OverlayRoute.ProductDetail(pid) },
-                        onOpenAdminPanel = { if (isAdmin) overlay = OverlayRoute.AdminPanel },
+                        onOpenProduct = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
+                        onOpenAdminPanel = { if (isAdmin) pushOverlay(OverlayRoute.AdminPanel) },
                         onShareApp = openAppShareDialog,
                         availableUpdate = availableUpdate,
                         isCheckingUpdate = isCheckingUpdate,
