@@ -360,6 +360,24 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
             )
         )
 
+        val itemsPreview = items.take(2).joinToString(", ") { "${it.productNameEn} x${it.quantity}" } +
+            if (items.size > 2) " +${items.size - 2} more" else ""
+        val adminNotifRef = db.collection("notifications").document("notif_admin_${orderId}")
+        batch.set(
+            adminNotifRef,
+            mapOf(
+                "targetUserId" to "ADMIN",
+                "titleEn" to "New Order #$orderNumber • ₹${totalAmount.toInt()}".take(145),
+                "titleTe" to "కొత్త ఆర్డర్ #$orderNumber • ₹${totalAmount.toInt()}".take(210),
+                "bodyEn" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(580),
+                "bodyTe" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(780),
+                "type" to "ORDER",
+                "referenceId" to orderId,
+                "isRead" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        )
+
         try {
             batch.commit().await()
             Order(

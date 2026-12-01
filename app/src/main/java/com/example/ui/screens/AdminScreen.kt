@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -151,6 +153,8 @@ fun AdminPanelScreen(
     isBusy: Boolean,
     cloudDiagnostics: CloudDiagnosticsSummary?,
     snackbarHostState: SnackbarHostState? = null,
+    initialTab: Int = 0,
+    liveNewOrdersCount: Int = 0,
     onBack: () -> Unit,
     onUploadImage: suspend (String, ProcessedImagePayload, Int) -> Result<Pair<String, String>>,
     onUploadVideo: suspend (String, ProcessedVideoPayload) -> Result<Pair<String, String>> = { _, _ -> Result.failure(IllegalStateException("Video upload unavailable")) },
@@ -175,7 +179,10 @@ fun AdminPanelScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 6)) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab.coerceIn(0, 6)
+    }
     val tabs = listOf(
         "Analytics",
         "Products",
@@ -185,6 +192,7 @@ fun AdminPanelScreen(
         "Recycle Bin",
         "Backups & Settings"
     )
+    val pendingOrdersCount = maxOf(analytics.newOrdersCount, liveNewOrdersCount)
 
     Scaffold(
         snackbarHost = { if (snackbarHostState != null) SnackbarHost(snackbarHostState) },
@@ -209,7 +217,17 @@ fun AdminPanelScreen(
                     Tab(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
-                        text = { Text(title, maxLines = 1) },
+                        text = {
+                            if (idx == 3 && pendingOrdersCount > 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(title, maxLines = 1)
+                                    Spacer(Modifier.width(6.dp))
+                                    Badge { Text("$pendingOrdersCount") }
+                                }
+                            } else {
+                                Text(title, maxLines = 1)
+                            }
+                        },
                         modifier = Modifier.testTag("admin_tab_$idx")
                     )
                 }

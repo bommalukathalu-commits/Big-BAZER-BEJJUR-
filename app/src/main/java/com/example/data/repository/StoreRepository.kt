@@ -620,9 +620,9 @@ class StoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    fun observeUserNotifications(userId: String): Flow<List<AppNotification>> =
+    fun observeUserNotifications(userId: String, includeAdmin: Boolean = false): Flow<List<AppNotification>> =
         db.collection("notifications")
-            .whereIn("targetUserId", listOf(userId, "ALL"))
+            .whereIn("targetUserId", if (includeAdmin) listOf(userId, "ALL", "ADMIN") else listOf(userId, "ALL"))
             .limit(30)
             .snapshots()
             .map { snap ->

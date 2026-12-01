@@ -1,32 +1,49 @@
 package com.example.ui.navigation
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,13 +56,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -61,11 +82,13 @@ import com.example.R
 import com.example.data.repository.AdminOpsRepository
 import com.example.data.repository.CartAndOrderRepository
 import com.example.data.repository.StoreRepository
+import com.example.data.util.AdminOrderAlertHelper
 import com.example.data.util.AppLanguage
 import com.example.data.util.AppThemeMode
 import com.example.data.util.AppUpdateChecker
 import com.example.data.util.AppUpdateInfo
 import com.example.data.util.CloudImageFetcherFactory
+import com.example.data.util.LocalNotificationHelper
 import com.example.data.util.PreferencesManager
 import com.example.data.util.UpdateCheckResult
 import com.example.ui.auth.SignInScreen
@@ -114,7 +137,9 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 fun BigBazerAppRoot(
     language: AppLanguage,
     themeMode: AppThemeMode,
-    prefsManager: PreferencesManager
+    prefsManager: PreferencesManager,
+    pendingOpenTarget: String? = null,
+    onConsumeOpenTarget: () -> Unit = {}
 ) {
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -220,6 +245,8 @@ fun BigBazerAppRoot(
                     language = language,
                     themeMode = themeMode,
                     availableUpdate = availableUpdate,
+                    pendingOpenTarget = pendingOpenTarget,
+                    onConsumeOpenTarget = onConsumeOpenTarget,
                     onUpdateFound = { info, openDialog ->
                         availableUpdate = info
                         if (openDialog) showUpdateDialog = true
@@ -227,6 +254,7 @@ fun BigBazerAppRoot(
                     onLanguageChange = { lang -> scope.launch { prefsManager.setLanguage(lang) } },
                     onThemeChange = { mode -> scope.launch { prefsManager.setThemeMode(mode) } },
                     onSignOut = {
+                        AdminOrderAlertHelper.setAdminDeviceEnabled(context, false)
                         val cm = CredentialManager.create(context)
                         signOutUser(cm, scope)
                     }
@@ -242,6 +270,8 @@ private fun AuthenticatedStoreApp(
     language: AppLanguage,
     themeMode: AppThemeMode,
     availableUpdate: AppUpdateInfo?,
+    pendingOpenTarget: String? = null,
+    onConsumeOpenTarget: () -> Unit = {},
     onUpdateFound: (AppUpdateInfo?, Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (AppThemeMode) -> Unit,
@@ -304,11 +334,20 @@ private fun AuthenticatedStoreApp(
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
     val cloudDiagnostics by vm.cloudDiagnostics.collectAsStateWithLifecycle()
     val isQuotaExceeded by vm.isQuotaExceeded.collectAsStateWithLifecycle()
+    val liveNewOrders by vm.liveNewOrders.collectAsStateWithLifecycle()
+    val incomingOrderAlert by vm.incomingOrderAlert.collectAsStateWithLifecycle()
+
+    var hasNotifPerm by remember { mutableStateOf(LocalNotificationHelper.hasNotificationPermission(context)) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted -> hasNotifPerm = granted }
+    var notifPromptDismissed by remember { mutableStateOf(false) }
 
     var tabStack by remember { mutableStateOf(listOf(MainTab.HOME)) }
     val currentTab = tabStack.lastOrNull() ?: MainTab.HOME
     var overlayStack by remember { mutableStateOf<List<OverlayRoute>>(emptyList()) }
     val overlay = overlayStack.lastOrNull() ?: OverlayRoute.None
+    var adminInitialTab by remember { mutableIntStateOf(0) }
 
     fun navigateToTab(tab: MainTab) {
         if (tab == MainTab.HOME) {
@@ -334,8 +373,30 @@ private fun AuthenticatedStoreApp(
         overlayStack = emptyList()
     }
 
+    fun openAdminOrdersTab() {
+        adminInitialTab = 3
+        vm.dismissIncomingOrderAlert()
+        pushOverlay(OverlayRoute.AdminPanel)
+    }
+
     LaunchedEffect(overlay) {
         vm.setAdminConsoleOpen(overlay == OverlayRoute.AdminPanel)
+    }
+
+    LaunchedEffect(pendingOpenTarget, isAdmin) {
+        when (pendingOpenTarget) {
+            LocalNotificationHelper.TARGET_ADMIN_ORDERS -> {
+                if (isAdmin) {
+                    openAdminOrdersTab()
+                    onConsumeOpenTarget()
+                }
+            }
+            LocalNotificationHelper.TARGET_MY_ORDERS -> {
+                clearOverlays()
+                navigateToTab(MainTab.ORDERS)
+                onConsumeOpenTarget()
+            }
+        }
     }
     var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -367,6 +428,77 @@ private fun AuthenticatedStoreApp(
             snackbarHostState.showSnackbar(msg)
             vm.clearStatusMessage()
         }
+    }
+
+    if (isAdmin && incomingOrderAlert != null && overlay != OverlayRoute.AdminPanel) {
+        val alertOrder = incomingOrderAlert!!
+        val isTe = language == AppLanguage.TELUGU
+        val itemsShort = AdminOrderAlertHelper.formatOrderItemsShort(alertOrder)
+        AlertDialog(
+            onDismissRequest = { vm.dismissIncomingOrderAlert() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    if (isTe) "కొత్త ఆర్డర్ వచ్చింది! • #${alertOrder.orderNumber}"
+                    else "New Customer Order! • #${alertOrder.orderNumber}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "₹${alertOrder.totalAmount.toInt()} • ${alertOrder.paymentMethod} (${alertOrder.paymentStatus})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text("👤 ${alertOrder.customerName.ifBlank { "Customer" }}")
+                    if (alertOrder.customerPhone.isNotBlank()) {
+                        Text("📞 ${alertOrder.customerPhone}")
+                    }
+                    val place = listOf(alertOrder.village, alertOrder.mandal)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(", ")
+                    if (place.isNotBlank()) {
+                        Text("📍 $place")
+                    }
+                    Text("🛍️ $itemsShort", style = MaterialTheme.typography.bodyMedium)
+                    if (alertOrder.customerPhone.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${alertOrder.customerPhone}"))
+                                runCatching { context.startActivity(dial) }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isTe) "కస్టమర్‌కు కాల్ చేయండి" else "Call Customer")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { openAdminOrdersTab() },
+                    modifier = Modifier.testTag("incoming_order_view_btn")
+                ) {
+                    Text(if (isTe) "ఆర్డర్ చూడండి" else "View Order Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissIncomingOrderAlert() }) {
+                    Text(strings.later)
+                }
+            }
+        )
     }
 
     if (overlayStack.isNotEmpty()) {
@@ -458,6 +590,8 @@ private fun AuthenticatedStoreApp(
                     isBusy = isBusy,
                     cloudDiagnostics = cloudDiagnostics,
                     snackbarHostState = snackbarHostState,
+                    initialTab = adminInitialTab,
+                    liveNewOrdersCount = liveNewOrders.size,
                     onBack = ::popOverlay,
                     onUploadImage = vm::uploadSingleProductImage,
                     onUploadVideo = vm::uploadSingleProductVideo,
@@ -515,6 +649,10 @@ private fun AuthenticatedStoreApp(
                                         BadgedBox(badge = { Badge { Text("$cartBadgeCount") } }) {
                                             Icon(icon, contentDescription = label)
                                         }
+                                    } else if (tab == MainTab.ACCOUNT && isAdmin && liveNewOrders.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${liveNewOrders.size}") } }) {
+                                            Icon(icon, contentDescription = label)
+                                        }
                                     } else {
                                         Icon(icon, contentDescription = label)
                                     }
@@ -543,6 +681,10 @@ private fun AuthenticatedStoreApp(
                                         BadgedBox(badge = { Badge { Text("$cartBadgeCount") } }) {
                                             Icon(icon, contentDescription = label)
                                         }
+                                    } else if (tab == MainTab.ACCOUNT && isAdmin && liveNewOrders.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${liveNewOrders.size}") } }) {
+                                            Icon(icon, contentDescription = label)
+                                        }
                                     } else {
                                         Icon(icon, contentDescription = label)
                                     }
@@ -569,6 +711,92 @@ private fun AuthenticatedStoreApp(
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
+                        }
+                    }
+                    if (isAdmin && !hasNotifPerm && !notifPromptDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { if (!isQuotaExceeded) it.statusBarsPadding() else it }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = if (language == AppLanguage.TELUGU)
+                                        "కొత్త ఆర్డర్ల తక్షణ అలర్ట్ కోసం నోటిఫికేషన్లు అనుమతించండి"
+                                    else
+                                        "Allow notifications for instant new order alerts",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                    modifier = Modifier.testTag("admin_allow_notif_btn")
+                                ) {
+                                    Text(if (language == AppLanguage.TELUGU) "అనుమతించు" else "Allow")
+                                }
+                                TextButton(onClick = { notifPromptDismissed = true }) {
+                                    Text("×")
+                                }
+                            }
+                        }
+                    }
+                    if (isAdmin && liveNewOrders.isNotEmpty()) {
+                        val latest = liveNewOrders.first()
+                        val padTop = !isQuotaExceeded && !(!hasNotifPerm && !notifPromptDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { if (padTop) it.statusBarsPadding() else it }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clickable { openAdminOrdersTab() }
+                                .testTag("admin_live_new_orders_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                BadgedBox(badge = { Badge { Text("${liveNewOrders.size}") } }) {
+                                    Icon(
+                                        Icons.Default.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (language == AppLanguage.TELUGU)
+                                            "${liveNewOrders.size} కొత్త ఆర్డర్(లు) • #${latest.orderNumber} (₹${latest.totalAmount.toInt()})"
+                                        else
+                                            "${liveNewOrders.size} New Order(s) • #${latest.orderNumber} (₹${latest.totalAmount.toInt()})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${latest.customerName} • ${latest.village} • ${latest.paymentMethod}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(onClick = { openAdminOrdersTab() }) {
+                                    Text(if (language == AppLanguage.TELUGU) "చూడండి" else "View")
+                                }
+                            }
                         }
                     }
                     when (currentTab) {
@@ -686,7 +914,16 @@ private fun AuthenticatedStoreApp(
                         onMarkNotificationRead = vm::markNotificationRead,
                         onSubmitTicket = vm::submitSupportTicket,
                         onOpenProduct = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
-                        onOpenAdminPanel = { if (isAdmin) pushOverlay(OverlayRoute.AdminPanel) },
+                        onOpenAdminPanel = {
+                            if (isAdmin) {
+                                adminInitialTab = 0
+                                pushOverlay(OverlayRoute.AdminPanel)
+                            }
+                        },
+                        newOrdersCount = liveNewOrders.size,
+                        onOpenAdminOrders = {
+                            if (isAdmin) openAdminOrdersTab()
+                        },
                         onShareApp = openAppShareDialog,
                         availableUpdate = availableUpdate,
                         isCheckingUpdate = isCheckingUpdate,

@@ -535,9 +535,12 @@ fun CheckoutScreen(
                 Button(
                     onClick = {
                         val msg = onFormatWhatsAppMessage(order)
-                        val phone = shopSettings.whatsappNumber.filter { it.isDigit() }
+                        val phone = com.example.data.util.AdminOrderAlertHelper.normalizeWhatsAppPhone(
+                            primary = shopSettings.whatsappNumber,
+                            fallback = shopSettings.supportPhone
+                        )
                         val encoded = URLEncoder.encode(msg, "UTF-8")
-                        val url = "https://wa.me/$phone?text=$encoded"
+                        val url = if (phone.isNotBlank()) "https://wa.me/$phone?text=$encoded" else "https://wa.me/?text=$encoded"
                         val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                         runCatching { context.startActivity(waIntent) }
                     },

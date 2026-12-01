@@ -88,6 +88,21 @@ class AdminOpsRepository(private val db: FirebaseFirestore) {
                 throw error
             }
 
+    fun observeNewOrdersForAlert(): Flow<List<Order>> =
+        db.collection("orders")
+            .whereEqualTo("orderStatus", "NEW")
+            .limit(25)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    runCatching { doc.toObject(Order::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }.getOrNull()
+                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                if (auth.currentUser != null) handleFirestoreError(error, OperationType.LIST, "orders")
+                throw error
+            }
+
     fun observeAllPayments(): Flow<List<PaymentRecord>> =
         db.collection("payments")
             .orderBy("createdAt", Query.Direction.DESCENDING)

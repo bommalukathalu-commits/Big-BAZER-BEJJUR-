@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,6 +95,8 @@ fun AccountScreen(
     onSubmitTicket: (String, String, String, String, () -> Unit) -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenAdminPanel: () -> Unit,
+    newOrdersCount: Int = 0,
+    onOpenAdminOrders: () -> Unit = onOpenAdminPanel,
     onShareApp: () -> Unit,
     availableUpdate: AppUpdateInfo? = null,
     isCheckingUpdate: Boolean = false,
@@ -170,20 +173,40 @@ fun AccountScreen(
                         .clickable(onClick = onOpenAdminPanel)
                         .testTag("open_admin_panel_card")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.AdminPanelSettings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.ownerAdminPanel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Products, Images, Orders, Analytics, Backups & Recycle Bin", style = MaterialTheme.typography.bodySmall)
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.ownerAdminPanel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    if (newOrdersCount > 0) {
+                                        Badge {
+                                            Text("$newOrdersCount NEW")
+                                        }
+                                    }
+                                }
+                                Text("Products, Images, Orders, Analytics, Backups & Recycle Bin", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (newOrdersCount > 0) {
+                            Button(
+                                onClick = onOpenAdminOrders,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("account_open_new_orders_btn")
+                            ) {
+                                Text(
+                                    if (isTelugu) "$newOrdersCount కొత్త ఆర్డర్(లు) చూడండి"
+                                    else "View $newOrdersCount New Order(s) Now"
+                                )
+                            }
                         }
                     }
                 }
@@ -418,7 +441,13 @@ fun AccountScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onMarkNotificationRead(n.id) }
+                                .clickable {
+                                    onMarkNotificationRead(n.id)
+                                    if (isAdmin && n.targetUserId == "ADMIN" && n.type == "ORDER") {
+                                        showNotificationsDialog = false
+                                        onOpenAdminOrders()
+                                    }
+                                }
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(if (isTelugu) n.titleTe else n.titleEn, fontWeight = FontWeight.Bold)

@@ -26,6 +26,7 @@ import com.example.data.repository.AdminOpsRepository
 import com.example.data.repository.CartAndOrderRepository
 import com.example.data.repository.CloudDiagnosticsSummary
 import com.example.data.repository.StoreRepository
+import com.example.data.util.AdminOrderAlertHelper
 import com.example.data.util.LocalNotificationHelper
 import com.example.data.util.ProcessedImagePayload
 import com.example.data.util.isNonRetryableFirestoreError
@@ -94,6 +95,9 @@ class BigBazerViewModel(
 
     private val _adminConsoleOpen = MutableStateFlow(false)
 
+    private val _incomingOrderAlert = MutableStateFlow<Order?>(null)
+    val incomingOrderAlert: StateFlow<Order?> = _incomingOrderAlert.asStateFlow()
+
     private val seenNotificationIds = mutableSetOf<String>()
     private val inFlightCartKeys = mutableSetOf<String>()
 
@@ -102,10 +106,15 @@ class BigBazerViewModel(
             val adminResult = storeRepo.ensureUserSessionAndCheckAdmin()
             val admin = adminResult.getOrDefault(false)
             _isAdmin.value = admin
+            AdminOrderAlertHelper.setAdminDeviceEnabled(appContext, admin)
             if (admin) {
                 runAutoDailyBackupIfNeeded()
             }
         }
+    }
+
+    fun dismissIncomingOrderAlert() {
+        _incomingOrderAlert.value = null
     }
 
     fun setAdminConsoleOpen(open: Boolean) {
@@ -164,21 +173,58 @@ class BigBazerViewModel(
         .resilientStream("userTickets", emptyList())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val notifications: StateFlow<List<AppNotification>> = storeRepo.observeUserNotifications(currentUserId)
-        .resilientStream("notifications", emptyList())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val notifications: StateFlow<List<AppNotification>> = isAdmin
+        .flatMapLatest { admin ->
+            storeRepo.observeUserNotifications(currentUserId, includeAdmin = admin)
+                .resilientStream("notifications", emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val liveNewOrders: StateFlow<List<Order>> = isAdmin
+        .flatMapLatest { admin ->
+            if (admin) adminRepo.observeNewOrdersForAlert().resilientStream("liveNewOrders", emptyList())
+            else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         viewModelScope.launch {
             notifications.collect { list ->
-                list.filter { !it.isRead && seenNotificationIds.add(it.id) }.take(2).forEach { n ->
+                list.filter {
+                    !it.isRead &&
+                        !(it.targetUserId == "ADMIN" && it.type == "ORDER") &&
+                        seenNotificationIds.add(it.id)
+                }.take(2).forEach { n ->
                     LocalNotificationHelper.showNotification(
                         context = appContext,
                         id = n.id.hashCode(),
                         title = n.titleEn,
                         body = n.bodyEn,
-                        type = n.type
+                        type = n.type,
+                        openTarget = if (n.type == "ORDER") LocalNotificationHelper.TARGET_MY_ORDERS else ""
                     )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            liveNewOrders.collect { orders ->
+                if (!isAdmin.value || orders.isEmpty()) return@collect
+                var freshLatest: Order? = null
+                var firedCount = 0
+                orders.forEach { order ->
+                    if (AdminOrderAlertHelper.markOrderNotifiedIfNew(appContext, order.id)) {
+                        if (freshLatest == null) freshLatest = order
+                        if (firedCount < 3) {
+                            AdminOrderAlertHelper.notifyOwnerOfOrder(appContext, order)
+                            firedCount++
+                        }
+                    }
+                }
+                if (freshLatest != null) {
+                    _incomingOrderAlert.value = freshLatest
                 }
             }
         }
