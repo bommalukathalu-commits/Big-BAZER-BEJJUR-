@@ -139,25 +139,7 @@ fun HomeScreen(
     val activeBanners = remember(banners) { banners.filter { it.isActive } }
     val activeCoupons = remember(coupons) { coupons.filter { it.isActive && it.usedCount < it.usageLimit } }
 
-    val newArrivals = remember(products) {
-        (products.filter { it.isNewArrival }.ifEmpty { products }).take(10)
-    }
-    val trending = remember(products, newArrivals) {
-        val newArrivalIds = newArrivals.map { it.id }.toSet()
-        products.filter { it.isTrending }
-            .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
-            .take(10)
-    }
-    val bestSellers = remember(products, newArrivals) {
-        val newArrivalIds = newArrivals.map { it.id }.toSet()
-        products.filter { it.isBestSeller }
-            .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
-            .take(10)
-    }
-    val recentlyViewed = remember(recentlyViewedIds, products) {
-        val byId = products.associateBy { it.id }
-        recentlyViewedIds.mapNotNull { byId[it] }.take(8)
-    }
+    val allProductRows = remember(products) { products.chunked(2) }
     val budgetTiers = remember(products, isTelugu) {
         listOf(
             Triple(99, if (isTelugu) "₹99 లోపు" else "Under ₹99", Color(0xFF047857)),
@@ -578,58 +560,18 @@ fun HomeScreen(
                 }
             }
         } else {
-            if (newArrivals.isNotEmpty()) {
-                productGridSection(
-                    sectionKey = "new_arrivals",
-                    title = strings.newArrivals,
-                    products = newArrivals,
-                    isTelugu = isTelugu,
-                    wishlistIds = wishlistIds,
-                    onViewAll = onViewAllCatalog,
-                    onProductClick = onProductClick,
-                    onToggleWishlist = onToggleWishlist,
-                    onQuickAdd = onQuickAdd
-                )
-            }
-            if (trending.isNotEmpty()) {
-                productGridSection(
-                    sectionKey = "trending",
-                    title = strings.trendingNow,
-                    products = trending,
-                    isTelugu = isTelugu,
-                    wishlistIds = wishlistIds,
-                    onViewAll = onViewAllCatalog,
-                    onProductClick = onProductClick,
-                    onToggleWishlist = onToggleWishlist,
-                    onQuickAdd = onQuickAdd
-                )
-            }
-            if (bestSellers.isNotEmpty()) {
-                productGridSection(
-                    sectionKey = "best_sellers",
-                    title = strings.bestSellers,
-                    products = bestSellers,
-                    isTelugu = isTelugu,
-                    wishlistIds = wishlistIds,
-                    onViewAll = onViewAllCatalog,
-                    onProductClick = onProductClick,
-                    onToggleWishlist = onToggleWishlist,
-                    onQuickAdd = onQuickAdd
-                )
-            }
-            if (recentlyViewed.isNotEmpty() && products.size > 1) {
-                productGridSection(
-                    sectionKey = "recent",
-                    title = strings.recentlyViewed,
-                    products = recentlyViewed,
-                    isTelugu = isTelugu,
-                    wishlistIds = wishlistIds,
-                    onViewAll = onViewAllCatalog,
-                    onProductClick = onProductClick,
-                    onToggleWishlist = onToggleWishlist,
-                    onQuickAdd = onQuickAdd
-                )
-            }
+            productGridSection(
+                sectionKey = "all_products",
+                title = if (isTelugu) "అన్ని వస్తువులు (${products.size})" else "All Products (${products.size})",
+                productRows = allProductRows,
+                isTelugu = isTelugu,
+                wishlistIds = wishlistIds,
+                actionLabel = null,
+                onViewAll = onViewAllCatalog,
+                onProductClick = onProductClick,
+                onToggleWishlist = onToggleWishlist,
+                onQuickAdd = onQuickAdd
+            )
         }
 
         // Bejjur Store Promise & Quick Customer Actions Card
@@ -853,9 +795,10 @@ private fun SectionHeader(title: String, actionLabel: String?, onAction: () -> U
 private fun LazyListScope.productGridSection(
     sectionKey: String,
     title: String,
-    products: List<Product>,
+    productRows: List<List<Product>>,
     isTelugu: Boolean,
     wishlistIds: Set<String>,
+    actionLabel: String? = if (isTelugu) "అన్నీ" else "See All",
     onViewAll: () -> Unit,
     onProductClick: (String) -> Unit,
     onToggleWishlist: (Product) -> Unit,
@@ -864,17 +807,16 @@ private fun LazyListScope.productGridSection(
     item(key = "${sectionKey}_header", contentType = "section_header") {
         SectionHeader(
             title = title,
-            actionLabel = if (isTelugu) "అన్నీ" else "See All",
+            actionLabel = actionLabel,
             onAction = onViewAll
         )
     }
-    val rows = products.chunked(2)
     items(
-        count = rows.size,
-        key = { idx -> "${sectionKey}_row_${rows[idx].firstOrNull()?.id ?: idx}" },
+        count = productRows.size,
+        key = { idx -> "${sectionKey}_row_${productRows[idx].firstOrNull()?.id ?: idx}" },
         contentType = { "product_pair_row" }
     ) { rowIdx ->
-        val pair = rows[rowIdx]
+        val pair = productRows[rowIdx]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
