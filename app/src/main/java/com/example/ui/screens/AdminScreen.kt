@@ -6,7 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,11 +34,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -54,6 +62,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -63,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +111,7 @@ import com.example.data.util.VideoProcessor
 import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ImageCropEditorDialog
+import com.example.ui.components.ZoomableProductImageDialog
 import com.example.ui.components.categoryIllustrationRes
 import com.example.ui.components.categoryPhotoPresets
 import com.example.ui.components.inferCategoryIconKey
@@ -393,90 +404,324 @@ private fun AdminProductsTab(
 ) {
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var stockFilter by remember { mutableStateOf("ALL") } // ALL, LOW, OUT, VIDEO
+    var sortMode by remember { mutableStateOf("NEWEST") } // NEWEST, PRICE_ASC, PRICE_DESC, STOCK_ASC
+    var zoomedProduct by remember { mutableStateOf<Product?>(null) }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Button(
-                onClick = {
-                    editingProduct = null
-                    showEditor = true
-                },
-                shape = RoundedCornerShape(14.dp),
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex >= 4 } }
+    val activeCategories = remember(categories) { categories.filter { it.isActive } }
+
+    val filteredProducts = remember(products, searchQuery, selectedCategoryId, stockFilter, sortMode) {
+        val q = searchQuery.trim().lowercase()
+        products.filter { p ->
+            val matchesCat = selectedCategoryId == null || p.categoryId == selectedCategoryId
+            val matchesQuery = q.isBlank() ||
+                p.nameEn.lowercase().contains(q) ||
+                p.nameTe.lowercase().contains(q) ||
+                p.categoryNameEn.lowercase().contains(q) ||
+                p.sku.lowercase().contains(q) ||
+                p.sellingPrice.toInt().toString() == q
+            val matchesFilter = when (stockFilter) {
+                "LOW" -> p.stock in 1..p.lowStockThreshold
+                "OUT" -> p.stock <= 0L
+                "VIDEO" -> p.hasVideo()
+                else -> true
+            }
+            matchesCat && matchesQuery && matchesFilter
+        }.let { list ->
+            when (sortMode) {
+                "PRICE_ASC" -> list.sortedBy { it.sellingPrice }
+                "PRICE_DESC" -> list.sortedByDescending { it.sellingPrice }
+                "STOCK_ASC" -> list.sortedBy { it.stock }
+                else -> list
+            }
+        }
+    }
+
+    val hasActiveFilter = searchQuery.isNotBlank() || selectedCategoryId != null || stockFilter != "ALL" || sortMode != "NEWEST"
+
+    LaunchedEffect(searchQuery, selectedCategoryId, stockFilter, sortMode) {
+        if (listState.firstVisibleItemIndex > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("admin_add_product_btn")
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Add New Product & Upload Cloud Images")
-            }
-        }
-
-        if (products.isEmpty() && (deletedCount > 0 || backupsCount > 0)) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
+                Button(
+                    onClick = {
+                        editingProduct = null
+                        showEditor = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_add_product_btn")
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Recovery Options Available", fontWeight = FontWeight.Bold)
-                        if (deletedCount > 0) {
-                            TextButton(onClick = onOpenRecycleBin) {
-                                Text("Open Recycle Bin ($deletedCount deleted items)")
-                            }
-                        }
-                        if (backupsCount > 0) {
-                            TextButton(onClick = onOpenBackups) {
-                                Text("Open Cloud Backups ($backupsCount snapshots)")
-                            }
-                        }
-                    }
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add New Product & Upload Cloud Images")
                 }
-            }
-        }
 
-        items(products, key = { it.id }) { p ->
-            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CloudProductImage(
-                        imageUrl = p.primaryImageUrl(),
-                        contentDescription = p.nameEn,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(p.nameEn, fontWeight = FontWeight.Bold)
-                        Text("${p.categoryNameEn} • ₹${p.sellingPrice.toInt()} • Stock: ${p.stock}", style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            text = buildString {
-                                append("${p.resolvedImageUrls().size} cloud images")
-                                if (p.hasVideo()) append(" • Video ✓")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search product name, SKU, category, price...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search products") },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_products_search_input")
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "admin_cat_all") {
+                        FilterChip(
+                            selected = selectedCategoryId == null,
+                            onClick = { selectedCategoryId = null },
+                            label = { Text("All (${products.size})") }
                         )
                     }
-                    IconButton(onClick = {
-                        editingProduct = p
-                        showEditor = true
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit")
+                    items(activeCategories, key = { it.id }) { cat ->
+                        FilterChip(
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = if (selectedCategoryId == cat.id) null else cat.id },
+                            leadingIcon = {
+                                CategoryAvatarImage(
+                                    category = cat,
+                                    modifier = Modifier.size(20.dp),
+                                    shape = CircleShape
+                                )
+                            },
+                            label = { Text(cat.nameEn) }
+                        )
                     }
-                    IconButton(onClick = { onSoftDeleteProduct(p, "Owner moved to Recycle Bin") }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Move to Recycle Bin", tint = ErrorRed)
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = stockFilter == "LOW",
+                            onClick = { stockFilter = if (stockFilter == "LOW") "ALL" else "LOW" },
+                            label = { Text("Low Stock") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = stockFilter == "OUT",
+                            onClick = { stockFilter = if (stockFilter == "OUT") "ALL" else "OUT" },
+                            label = { Text("Out of Stock") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = stockFilter == "VIDEO",
+                            onClick = { stockFilter = if (stockFilter == "VIDEO") "ALL" else "VIDEO" },
+                            label = { Text("With Video") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = sortMode == "PRICE_ASC",
+                            onClick = { sortMode = if (sortMode == "PRICE_ASC") "NEWEST" else "PRICE_ASC" },
+                            label = { Text("Price ↑") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = sortMode == "PRICE_DESC",
+                            onClick = { sortMode = if (sortMode == "PRICE_DESC") "NEWEST" else "PRICE_DESC" },
+                            label = { Text("Price ↓") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = sortMode == "STOCK_ASC",
+                            onClick = { sortMode = if (sortMode == "STOCK_ASC") "NEWEST" else "STOCK_ASC" },
+                            label = { Text("Lowest Stock") }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Showing ${filteredProducts.size} of ${products.size} products",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (hasActiveFilter) {
+                        TextButton(
+                            onClick = {
+                                searchQuery = ""
+                                selectedCategoryId = null
+                                stockFilter = "ALL"
+                                sortMode = "NEWEST"
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Clear Filters")
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 72.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (products.isEmpty() && (deletedCount > 0 || backupsCount > 0)) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Recovery Options Available", fontWeight = FontWeight.Bold)
+                                if (deletedCount > 0) {
+                                    TextButton(onClick = onOpenRecycleBin) {
+                                        Text("Open Recycle Bin ($deletedCount deleted items)")
+                                    }
+                                }
+                                if (backupsCount > 0) {
+                                    TextButton(onClick = onOpenBackups) {
+                                        Text("Open Cloud Backups ($backupsCount snapshots)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (filteredProducts.isEmpty() && products.isNotEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("No matching products found", fontWeight = FontWeight.SemiBold)
+                                OutlinedButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        selectedCategoryId = null
+                                        stockFilter = "ALL"
+                                        sortMode = "NEWEST"
+                                    }
+                                ) {
+                                    Text("Show All Products")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(filteredProducts, key = { it.id }, contentType = { "admin_product_row" }) { p ->
+                    Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CloudProductImage(
+                                imageUrl = p.primaryImageUrl(),
+                                contentDescription = p.nameEn,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !p.primaryImageUrl().isNullOrBlank()) {
+                                        zoomedProduct = p
+                                    }
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(p.nameEn, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${p.categoryNameEn} • ₹${p.sellingPrice.toInt()} • Stock: ${p.stock}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (p.stock <= 0L) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("${p.resolvedImageUrls().size} cloud images")
+                                        if (p.hasVideo()) append(" • Video ✓")
+                                        if (p.sku.isNotBlank()) append(" • ${p.sku}")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            IconButton(onClick = {
+                                editingProduct = p
+                                showEditor = true
+                            }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit")
+                            }
+                            IconButton(onClick = { onSoftDeleteProduct(p, "Owner moved to Recycle Bin") }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Move to Recycle Bin", tint = ErrorRed)
+                            }
+                        }
                     }
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = showScrollToTop,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+        ) {
+            SmallFloatingActionButton(
+                onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("admin_products_scroll_top_btn")
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Back to top")
+            }
+        }
+    }
+
+    zoomedProduct?.primaryImageUrl()?.let { imgUrl ->
+        val zp = zoomedProduct!!
+        ZoomableProductImageDialog(
+            imageUrl = imgUrl,
+            title = zp.nameEn,
+            subtitle = "${zp.categoryNameEn} • ₹${zp.sellingPrice.toInt()} • Stock: ${zp.stock}",
+            onDismiss = { zoomedProduct = null }
+        )
     }
 
     if (showEditor) {
