@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -78,7 +77,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -159,12 +157,6 @@ fun HomeScreen(
     val recentlyViewed = remember(recentlyViewedIds, products) {
         val byId = products.associateBy { it.id }
         recentlyViewedIds.mapNotNull { byId[it] }.take(8)
-    }
-    val flashDeals = remember(products) {
-        products
-            .filter { it.isAvailable && it.stock > 0 && it.computedDiscountPercent() >= 10 }
-            .sortedByDescending { it.computedDiscountPercent() }
-            .take(8)
     }
     val budgetTiers = remember(products, isTelugu) {
         listOf(
@@ -550,122 +542,6 @@ fun HomeScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Today's Top Discounts (Zero extra Firestore reads)
-        if (flashDeals.isNotEmpty()) {
-            item(key = "flash_deals_strip", contentType = "flash_deals") {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = null,
-                                tint = Color(0xFFD97706),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = strings.flashDeals,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        TextButton(onClick = onViewAllCatalog) {
-                            Text(strings.viewAll)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(flashDeals, key = { "deal_${it.id}" }, contentType = { "flash_deal_card" }) { deal ->
-                            val discount = deal.computedDiscountPercent()
-                            val savedAmt = (deal.originalPrice - deal.sellingPrice).toInt().coerceAtLeast(0)
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                                modifier = Modifier
-                                    .width(160.dp)
-                                    .clickable { onProductClick(deal.id) }
-                                    .testTag("flash_deal_${deal.id}")
-                            ) {
-                                Column {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(126.dp)
-                                    ) {
-                                        CloudProductImage(
-                                            imageUrl = deal.primaryImageUrl(),
-                                            contentDescription = deal.localizedName(isTelugu),
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                                        )
-                                        Surface(
-                                            color = Color(0xFFDC2626),
-                                            shape = RoundedCornerShape(bottomEnd = 12.dp),
-                                            modifier = Modifier.align(Alignment.TopStart)
-                                        ) {
-                                            Text(
-                                                text = "$discount% OFF",
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            text = deal.localizedName(isTelugu),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "₹${deal.sellingPrice.toInt()}",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            if (deal.originalPrice > deal.sellingPrice) {
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    text = "₹${deal.originalPrice.toInt()}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    textDecoration = TextDecoration.LineThrough
-                                                )
-                                            }
-                                        }
-                                        if (savedAmt > 0) {
-                                            Text(
-                                                text = if (isTelugu) "₹$savedAmt ఆదా" else "Save ₹$savedAmt",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFF059669)
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
