@@ -78,7 +78,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.R
+import java.io.File
 import com.example.data.repository.AdminOpsRepository
 import com.example.data.repository.CartAndOrderRepository
 import com.example.data.repository.StoreRepository
@@ -150,9 +153,22 @@ fun BigBazerAppRoot(
         FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
     }
     val imageLoader = remember(context, db) {
-        ImageLoader.Builder(context.applicationContext)
-            .components { add(CloudImageFetcherFactory(context.applicationContext, db)) }
-            .crossfade(true)
+        val appCtx = context.applicationContext
+        ImageLoader.Builder(appCtx)
+            .components { add(CloudImageFetcherFactory(appCtx, db)) }
+            .memoryCache {
+                MemoryCache.Builder(appCtx)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(appCtx.cacheDir, "coil_image_cache"))
+                    .maxSizeBytes(50L * 1024L * 1024L)
+                    .build()
+            }
+            .allowRgb565(true)
+            .crossfade(false)
             .build()
     }
 
@@ -695,11 +711,16 @@ private fun AuthenticatedStoreApp(
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
                     if (isQuotaExceeded) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth().statusBarsPadding()
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = if (language == AppLanguage.TELUGU) {
@@ -716,9 +737,7 @@ private fun AuthenticatedStoreApp(
                     if (isAdmin && !hasNotifPerm && !notifPromptDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .let { if (!isQuotaExceeded) it.statusBarsPadding() else it }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -752,13 +771,11 @@ private fun AuthenticatedStoreApp(
                     }
                     if (isAdmin && liveNewOrders.isNotEmpty()) {
                         val latest = liveNewOrders.first()
-                        val padTop = !isQuotaExceeded && !(!hasNotifPerm && !notifPromptDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .let { if (padTop) it.statusBarsPadding() else it }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .clickable { openAdminOrdersTab() }
                                 .testTag("admin_live_new_orders_banner")
@@ -886,6 +903,7 @@ private fun AuthenticatedStoreApp(
                         language = language,
                         orders = userOrders,
                         payments = userPayments,
+                        products = products,
                         shopSettings = shopSettings,
                         onCancelOrder = vm::cancelOrder,
                         onRetryUpiPayment = vm::updateOrderPaymentOutcome,

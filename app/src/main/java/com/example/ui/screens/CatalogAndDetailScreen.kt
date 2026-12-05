@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,8 +38,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -44,6 +49,7 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,15 +62,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,10 +97,12 @@ import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ProductVideoPlayer
+import com.example.ui.components.ZoomableProductImageDialog
 import com.example.ui.i18n.getStrings
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 @Composable
 fun CatalogScreen(
@@ -110,10 +122,14 @@ fun CatalogScreen(
 ) {
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
-    val wishlistIds = wishlist.map { it.productId }.toSet()
+    val scope = rememberCoroutineScope()
+    val wishlistIds = remember(wishlist) { wishlist.map { it.productId }.toSet() }
+    val activeCategories = remember(categories) { categories.filter { it.isActive } }
     var sortMode by remember { mutableStateOf("NEWEST") }
     var inStockOnly by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val showScrollToTop by remember { derivedStateOf { gridState.firstVisibleItemIndex >= 4 } }
+    val hasActiveFilter = searchQuery.isNotBlank() || selectedCategoryId != null || maxPriceFilter != null || inStockOnly || sortMode != "NEWEST"
 
     LaunchedEffect(selectedCategoryId, maxPriceFilter, searchQuery, sortMode, inStockOnly) {
         gridState.scrollToItem(0)
@@ -148,6 +164,13 @@ fun CatalogScreen(
                 onValueChange = onSearchChange,
                 placeholder = { Text(strings.searchPlaceholder) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -157,14 +180,14 @@ fun CatalogScreen(
             Spacer(Modifier.height(10.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
+                item(key = "cat_all", contentType = "cat_chip") {
                     FilterChip(
                         selected = selectedCategoryId == null,
                         onClick = { onCategorySelect(null) },
                         label = { Text(if (isTelugu) "అన్నీ" else "All") }
                     )
                 }
-                items(categories.filter { it.isActive }, key = { it.id }) { cat ->
+                items(activeCategories, key = { it.id }, contentType = { "cat_chip" }) { cat ->
                     FilterChip(
                         selected = selectedCategoryId == cat.id,
                         onClick = { onCategorySelect(if (selectedCategoryId == cat.id) null else cat.id) },
@@ -227,6 +250,33 @@ fun CatalogScreen(
                     }
                 }
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isTelugu) "${filtered.size} వస్తువులు చూపిస్తున్నాము" else "${filtered.size} items shown",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (hasActiveFilter) {
+                    TextButton(
+                        onClick = {
+                            onSearchChange("")
+                            onCategorySelect(null)
+                            onMaxPriceChange(null)
+                            sortMode = "NEWEST"
+                            inStockOnly = false
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(if (isTelugu) "ఫిల్టర్లు క్లియర్" else "Clear Filters")
+                    }
+                }
+            }
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -250,12 +300,12 @@ fun CatalogScreen(
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(cols),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 72.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filtered, key = { it.id }) { product ->
+                    items(filtered, key = { it.id }, contentType = { "catalog_product" }) { product ->
                         ProductCard(
                             product = product,
                             isTelugu = isTelugu,
@@ -265,6 +315,24 @@ fun CatalogScreen(
                             onQuickAdd = { onQuickAdd(product) }
                         )
                     }
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showScrollToTop,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp)
+            ) {
+                SmallFloatingActionButton(
+                    onClick = { scope.launch { gridState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("catalog_scroll_top_btn")
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Back to top")
                 }
             }
         }
@@ -299,7 +367,17 @@ fun ProductDetailScreen(
     var quantity by remember(product.id) { mutableIntStateOf(1) }
     var reviewRating by remember { mutableIntStateOf(5) }
     var reviewText by remember { mutableStateOf("") }
+    var zoomedImageUrl by remember(product.id) { mutableStateOf<String?>(null) }
     val detailListState = rememberLazyListState()
+
+    if (zoomedImageUrl != null) {
+        ZoomableProductImageDialog(
+            imageUrl = zoomedImageUrl!!,
+            title = product.localizedName(isTelugu),
+            subtitle = "₹${product.sellingPrice.toInt()} • ${product.categoryNameEn}",
+            onDismiss = { zoomedImageUrl = null }
+        )
+    }
 
     LaunchedEffect(product.id) {
         detailListState.scrollToItem(0)
@@ -426,20 +504,53 @@ fun ProductDetailScreen(
                                 .height(300.dp)
                         )
                     } else {
-                        HorizontalPager(
-                            state = pagerState,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(300.dp)
-                        ) { page ->
-                            CloudProductImage(
-                                imageUrl = images[page],
-                                contentDescription = product.localizedName(isTelugu),
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                            )
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize()
+                            ) { page ->
+                                val img = images[page]
+                                CloudProductImage(
+                                    imageUrl = img,
+                                    contentDescription = product.localizedName(isTelugu),
+                                    contentScale = ContentScale.Fit,
+                                    decodeMaxPx = 900,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable(enabled = img.isNotBlank()) { zoomedImageUrl = img }
+                                )
+                            }
+                            if (images.getOrNull(pagerState.currentPage)?.isNotBlank() == true) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.52f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .clickable {
+                                            val img = images.getOrNull(pagerState.currentPage).orEmpty()
+                                            if (img.isNotBlank()) zoomedImageUrl = img
+                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Default.ZoomIn, contentDescription = "Zoom", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isTelugu) "పెద్దగా చూడండి" else "Tap to Zoom",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (images.size > 1) {
                             Row(

@@ -2,11 +2,14 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,7 +31,9 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -51,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,6 +70,7 @@ import com.example.data.model.PaymentRecord
 import com.example.data.model.Product
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.LocalAppFirestore
+import com.example.ui.components.ZoomableProductImageDialog
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
@@ -133,6 +141,7 @@ fun AdminOrdersPaymentsTab(
 
     var editingOrder by remember { mutableStateOf<Order?>(null) }
     var editingOrderResolvedItems by remember { mutableStateOf<List<AdminOrderLineItem>>(emptyList()) }
+    var enlargedPhotoItem by remember { mutableStateOf<AdminOrderLineItem?>(null) }
     var selectedStatusFilter by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -264,12 +273,35 @@ fun AdminOrdersPaymentsTab(
                     order = order,
                     items = displayItems,
                     isLoadingItems = loadingFallbackItems,
+                    onItemPhotoClick = { item ->
+                        if (item.imageUrl.isNotBlank()) enlargedPhotoItem = item
+                    },
                     onCallCustomer = { phone ->
                         val cleaned = phone.trim()
                         if (cleaned.isNotBlank()) {
                             val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned"))
                             runCatching { context.startActivity(dialIntent) }
                         }
+                    },
+                    onShareOrderSlip = {
+                        val slip = buildString {
+                            appendLine("BIG BAZER BEJJUR - Order ${order.orderNumber}")
+                            appendLine("Customer: ${order.customerName} (${order.customerPhone})")
+                            appendLine("Address: ${listOf(order.addressLine, order.village, order.mandal, order.pinCode).filter { it.isNotBlank() }.joinToString(", ")}")
+                            displayItems.forEach { it ->
+                                appendLine("• ${it.nameEn} x${it.quantity} = ₹${it.lineTotal.toInt()}")
+                            }
+                            appendLine("Total: ₹${order.totalAmount.toInt()} (${order.paymentMethod} / ${order.paymentStatus})")
+                        }
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, slip)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(shareIntent, "Share Order Slip")) }
+                    },
+                    onQuickNextStatus = { nextStatus ->
+                        val nextPayStatus = if (nextStatus == "DELIVERED" && order.paymentMethod == "COD") "PAID" else order.paymentStatus
+                        onUpdateOrderStatus(order, nextStatus, nextPayStatus, "Order marked $nextStatus")
                     },
                     onManageClick = {
                         editingOrder = order
@@ -390,9 +422,24 @@ fun AdminOrdersPaymentsTab(
                                 editingOrderResolvedItems.forEach { item ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(enabled = item.imageUrl.isNotBlank()) {
+                                                    enlargedPhotoItem = item
+                                                }
+                                        ) {
+                                            CloudProductImage(
+                                                imageUrl = item.imageUrl,
+                                                contentDescription = item.nameEn,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             val variant = listOf(item.color, item.size)
                                                 .filter { it.isNotBlank() }
@@ -463,6 +510,22 @@ fun AdminOrdersPaymentsTab(
             dismissButton = { TextButton(onClick = { editingOrder = null }) { Text("Cancel") } }
         )
     }
+
+    if (enlargedPhotoItem != null) {
+        val photoItem = enlargedPhotoItem!!
+        val details = buildString {
+            if (photoItem.nameTe.isNotBlank()) append("${photoItem.nameTe} • ")
+            append("Qty: ${photoItem.quantity} • ₹${photoItem.lineTotal.toInt()}")
+            val variant = listOf(photoItem.color, photoItem.size).filter { it.isNotBlank() }.joinToString(" / ")
+            if (variant.isNotBlank()) append(" ($variant)")
+        }
+        ZoomableProductImageDialog(
+            imageUrl = photoItem.imageUrl,
+            title = photoItem.nameEn,
+            subtitle = details,
+            onDismiss = { enlargedPhotoItem = null }
+        )
+    }
 }
 
 @Composable
@@ -470,7 +533,10 @@ private fun AdminOrderCard(
     order: Order,
     items: List<AdminOrderLineItem>,
     isLoadingItems: Boolean,
+    onItemPhotoClick: (AdminOrderLineItem) -> Unit,
     onCallCustomer: (String) -> Unit,
+    onShareOrderSlip: () -> Unit,
+    onQuickNextStatus: (String) -> Unit,
     onManageClick: () -> Unit
 ) {
     var showAllItems by remember(order.id) { mutableStateOf(false) }
@@ -589,14 +655,39 @@ private fun AdminOrderCard(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CloudProductImage(
-                                        imageUrl = line.imageUrl,
-                                        contentDescription = line.nameEn,
-                                        contentScale = ContentScale.Crop,
+                                    Box(
                                         modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = line.imageUrl.isNotBlank()) {
+                                                onItemPhotoClick(line)
+                                            }
+                                            .testTag("admin_order_item_photo_${order.id}_$idx")
+                                    ) {
+                                        CloudProductImage(
+                                            imageUrl = line.imageUrl,
+                                            contentDescription = line.nameEn,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (line.imageUrl.isNotBlank()) {
+                                            Surface(
+                                                color = Color.Black.copy(alpha = 0.58f),
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(2.dp)
+                                                    .size(18.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ZoomIn,
+                                                    contentDescription = "Zoom photo",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.padding(2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = line.nameEn,
@@ -731,42 +822,69 @@ private fun AdminOrderCard(
                 }
             }
 
-            // 4. Payment & Tracking Info + Action Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Payment: ${order.paymentMethod} • ${order.paymentStatus}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = payColor
-                    )
-                    if (order.upiTransactionRef.isNotBlank()) {
+            // 4. Payment & Tracking Info + Quick Actions
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "UPI Ref: ${order.upiTransactionRef}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Payment: ${order.paymentMethod} • ${order.paymentStatus}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = payColor
                         )
+                        if (order.upiTransactionRef.isNotBlank()) {
+                            Text(
+                                text = "UPI Ref: ${order.upiTransactionRef}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (order.trackingNote.isNotBlank()) {
+                            Text(
+                                text = "Note: ${order.trackingNote}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (order.trackingNote.isNotBlank()) {
-                        Text(
-                            text = "Note: ${order.trackingNote}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    IconButton(onClick = onShareOrderSlip) {
+                        Icon(Icons.Default.Share, contentDescription = "Share order slip", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = onManageClick,
-                    modifier = Modifier.testTag("admin_manage_order_${order.id}")
+
+                val quickNext = when (order.orderStatus) {
+                    "NEW" -> "CONFIRMED" to "Confirm"
+                    "CONFIRMED", "PROCESSING" -> "PACKED" to "Mark Packed"
+                    "PACKED" -> "SHIPPED" to "Mark Shipped"
+                    "SHIPPED" -> "DELIVERED" to "Delivered"
+                    else -> null
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Update Status")
+                    if (quickNext != null) {
+                        OutlinedButton(
+                            onClick = { onQuickNextStatus(quickNext.first) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(quickNext.second, maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = onManageClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("admin_manage_order_${order.id}")
+                    ) {
+                        Text("Update Status", maxLines = 1)
+                    }
                 }
             }
         }

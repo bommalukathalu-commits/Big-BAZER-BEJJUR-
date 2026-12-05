@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,13 +25,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Notifications
@@ -49,11 +57,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,12 +76,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import kotlinx.coroutines.launch
 import com.example.data.model.AppNotification
 import com.example.data.model.Banner
 import com.example.data.model.Category
@@ -116,29 +130,60 @@ fun HomeScreen(
     onOpenWishlist: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
-    val unreadCount = notifications.count { !it.isRead }
-    val wishlistIds = wishlist.map { it.productId }.toSet()
+    val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
+    val wishlistIds = remember(wishlist) { wishlist.map { it.productId }.toSet() }
+    val activeCategories = remember(categories) { categories.filter { it.isActive } }
+    val activeBanners = remember(banners) { banners.filter { it.isActive } }
+    val activeCoupons = remember(coupons) { coupons.filter { it.isActive && it.usedCount < it.usageLimit } }
 
-    val newArrivals = products.filter { it.isNewArrival }.ifEmpty { products.take(8) }
-    val newArrivalIds = newArrivals.map { it.id }.toSet()
-    val trending = products.filter { it.isTrending }
-        .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
-    val bestSellers = products.filter { it.isBestSeller }
-        .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
-    val recentlyViewed = recentlyViewedIds.mapNotNull { id -> products.firstOrNull { it.id == id } }
+    val newArrivals = remember(products) {
+        (products.filter { it.isNewArrival }.ifEmpty { products }).take(10)
+    }
+    val trending = remember(products, newArrivals) {
+        val newArrivalIds = newArrivals.map { it.id }.toSet()
+        products.filter { it.isTrending }
+            .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
+            .take(10)
+    }
+    val bestSellers = remember(products, newArrivals) {
+        val newArrivalIds = newArrivals.map { it.id }.toSet()
+        products.filter { it.isBestSeller }
+            .let { list -> if (products.size <= 2) list.filterNot { it.id in newArrivalIds } else list }
+            .take(10)
+    }
+    val recentlyViewed = remember(recentlyViewedIds, products) {
+        val byId = products.associateBy { it.id }
+        recentlyViewedIds.mapNotNull { byId[it] }.take(8)
+    }
     val flashDeals = remember(products) {
         products
             .filter { it.isAvailable && it.stock > 0 && it.computedDiscountPercent() >= 10 }
             .sortedByDescending { it.computedDiscountPercent() }
             .take(8)
     }
+    val budgetTiers = remember(products, isTelugu) {
+        listOf(
+            Triple(99, if (isTelugu) "₹99 లోపు" else "Under ₹99", Color(0xFF047857)),
+            Triple(199, if (isTelugu) "₹199 లోపు" else "Under ₹199", Color(0xFF1D4ED8)),
+            Triple(499, if (isTelugu) "₹499 లోపు" else "Under ₹499", Color(0xFFB45309)),
+            Triple(null, if (isTelugu) "అన్ని వస్తువులు" else "All Store Items", Color(0xFF7C3AED))
+        ).map { (cap, label, accent) ->
+            val count = if (cap == null) products.size else products.count { it.sellingPrice <= cap }
+            Triple(cap to count, label, accent)
+        }
+    }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Brand Top Bar + Search
         item {
@@ -258,6 +303,15 @@ fun HomeScreen(
                             Icon(Icons.Default.Search, contentDescription = "Search")
                         }
                     },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -271,19 +325,21 @@ fun HomeScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                val quickTags = listOf(
-                    "Toys" to (if (isTelugu) "బొమ్మలు" else "Toys"),
-                    "Gifts" to (if (isTelugu) "గిఫ్ట్స్" else "Gifts"),
-                    "Bangles" to (if (isTelugu) "గాజులు" else "Bangles"),
-                    "Ladies" to (if (isTelugu) "లేడీస్" else "Ladies"),
-                    "Kitchen" to (if (isTelugu) "వంటగది" else "Kitchen"),
-                    "School" to (if (isTelugu) "స్కూల్" else "School")
-                )
+                val quickTags = remember(isTelugu) {
+                    listOf(
+                        "Toys" to (if (isTelugu) "బొమ్మలు" else "Toys"),
+                        "Gifts" to (if (isTelugu) "గిఫ్ట్స్" else "Gifts"),
+                        "Bangles" to (if (isTelugu) "గాజులు" else "Bangles"),
+                        "Ladies" to (if (isTelugu) "లేడీస్" else "Ladies"),
+                        "Kitchen" to (if (isTelugu) "వంటగది" else "Kitchen"),
+                        "School" to (if (isTelugu) "స్కూల్" else "School")
+                    )
+                }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(quickTags) { (queryTerm, label) ->
+                    items(quickTags, key = { it.first }, contentType = { "quick_tag" }) { (queryTerm, label) ->
                         AssistChip(
                             onClick = { onQuickTagClick(queryTerm) },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium) },
@@ -335,47 +391,31 @@ fun HomeScreen(
             }
         }
 
-        // Hero & Festival Banners
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    BannerCard(
-                        title = if (isTelugu) "బిగ్ బజార్ బెజ్జూర్ మెగా సేల్" else "BIG BAZER BEJJUR Mega Store",
-                        subtitle = if (isTelugu) "ఆటబొమ్మలు, గాజులు, గిఫ్ట్స్ & గృహోపకరణాలు" else "Toys, Gifts, Bangles, Kitchen & Essentials",
-                        drawableRes = R.drawable.img_hero_banner,
-                        remoteUrl = null,
-                        onClick = onViewAllCatalog
-                    )
-                }
-                item {
-                    BannerCard(
-                        title = if (isTelugu) "పండుగ ప్రత్యేక ఆఫర్లు" else "Festive Gift & Beauty Deals",
-                        subtitle = if (isTelugu) "₹499 పైబడిన ఆర్డర్లకు ఉచిత డెలివరీ" else "Free Delivery in Bejjur on orders ₹499+",
-                        drawableRes = R.drawable.img_deals_banner,
-                        remoteUrl = null,
-                        onClick = onViewAllCatalog
-                    )
-                }
-                items(banners.filter { it.isActive }, key = { it.id }) { banner ->
-                    BannerCard(
-                        title = if (isTelugu) banner.titleTe else banner.titleEn,
-                        subtitle = if (isTelugu) banner.subtitleTe else banner.subtitleEn,
-                        drawableRes = R.drawable.img_deals_banner,
-                        remoteUrl = banner.imageUrl.takeIf { it.isNotBlank() },
-                        onClick = {
-                            if (banner.actionCategoryId.isNotBlank()) onCategoryClick(banner.actionCategoryId)
-                            else onViewAllCatalog()
-                        }
-                    )
+        // Admin Custom Active Banners (only shown if Owner created custom banners)
+        if (activeBanners.isNotEmpty()) {
+            item(key = "custom_banners_strip", contentType = "banners") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(activeBanners, key = { it.id }, contentType = { "banner" }) { banner ->
+                        BannerCard(
+                            title = if (isTelugu) banner.titleTe else banner.titleEn,
+                            subtitle = if (isTelugu) banner.subtitleTe else banner.subtitleEn,
+                            drawableRes = R.drawable.img_deals_banner,
+                            remoteUrl = banner.imageUrl.takeIf { it.isNotBlank() },
+                            onClick = {
+                                if (banner.actionCategoryId.isNotBlank()) onCategoryClick(banner.actionCategoryId)
+                                else onViewAllCatalog()
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        // 15+ Categories Strip
-        item {
+        // Categories Strip
+        item(key = "categories_strip", contentType = "categories") {
             Column {
                 SectionHeader(title = strings.shopByCategory, actionLabel = strings.viewAll, onAction = onViewAllCatalog)
                 Spacer(Modifier.height(10.dp))
@@ -383,7 +423,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(categories.filter { it.isActive }, key = { it.id }) { category ->
+                    items(activeCategories, key = { it.id }, contentType = { "category_avatar" }) { category ->
                         val accent = categoryAccentColor(category.id, category.iconKey, category.nameEn, category.nameTe)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -396,7 +436,7 @@ fun HomeScreen(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(2.dp, accent.copy(alpha = 0.55f)),
-                                shadowElevation = 3.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier.size(74.dp)
                             ) {
                                 CategoryAvatarImage(
@@ -421,9 +461,8 @@ fun HomeScreen(
         }
 
         // Active Offers & Coupons
-        val activeCoupons = coupons.filter { it.isActive && it.usedCount < it.usageLimit }
         if (activeCoupons.isNotEmpty()) {
-            item {
+            item(key = "coupons_strip", contentType = "coupons") {
                 Column {
                     SectionHeader(title = strings.specialOffers, actionLabel = null, onAction = {})
                     Spacer(Modifier.height(8.dp))
@@ -431,7 +470,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(activeCoupons, key = { it.id }) { coupon ->
+                        items(activeCoupons, key = { it.id }, contentType = { "coupon" }) { coupon ->
                             Card(
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -480,22 +519,16 @@ fun HomeScreen(
 
         // Budget Store Quick Deals (Under ₹99, ₹199, ₹499)
         if (products.isNotEmpty()) {
-            item {
+            item(key = "budget_strip", contentType = "budget") {
                 Column {
                     SectionHeader(title = strings.budgetStore, actionLabel = strings.viewAll, onAction = onViewAllCatalog)
                     Spacer(Modifier.height(8.dp))
-                    val budgetTiers = listOf(
-                        Triple(99, if (isTelugu) "₹99 లోపు" else "Under ₹99", Color(0xFF047857)),
-                        Triple(199, if (isTelugu) "₹199 లోపు" else "Under ₹199", Color(0xFF1D4ED8)),
-                        Triple(499, if (isTelugu) "₹499 లోపు" else "Under ₹499", Color(0xFFB45309)),
-                        Triple(null, if (isTelugu) "అన్ని వస్తువులు" else "All Store Items", Color(0xFF7C3AED))
-                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(budgetTiers) { (cap, label, accent) ->
-                            val count = if (cap == null) products.size else products.count { it.sellingPrice <= cap }
+                        items(budgetTiers, key = { it.second }, contentType = { "budget_card" }) { (capAndCount, label, accent) ->
+                            val (cap, count) = capAndCount
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.12f)),
                                 shape = RoundedCornerShape(16.dp),
@@ -527,7 +560,7 @@ fun HomeScreen(
 
         // Today's Top Discounts (Zero extra Firestore reads)
         if (flashDeals.isNotEmpty()) {
-            item {
+            item(key = "flash_deals_strip", contentType = "flash_deals") {
                 Column {
                     Row(
                         modifier = Modifier
@@ -559,13 +592,14 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(flashDeals, key = { "deal_${it.id}" }) { deal ->
+                        items(flashDeals, key = { "deal_${it.id}" }, contentType = { "flash_deal_card" }) { deal ->
                             val discount = deal.computedDiscountPercent()
                             val savedAmt = (deal.originalPrice - deal.sellingPrice).toInt().coerceAtLeast(0)
                             Card(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 modifier = Modifier
                                     .width(160.dp)
                                     .clickable { onProductClick(deal.id) }
@@ -817,6 +851,25 @@ fun HomeScreen(
             }
         }
     }
+
+    AnimatedVisibility(
+        visible = showScrollToTop,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = 16.dp)
+    ) {
+        SmallFloatingActionButton(
+            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.testTag("home_scroll_top_btn")
+        ) {
+            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Back to top")
+        }
+    }
+    }
 }
 
 @Composable
@@ -932,7 +985,7 @@ private fun LazyListScope.productGridSection(
     onToggleWishlist: (Product) -> Unit,
     onQuickAdd: (Product) -> Unit
 ) {
-    item(key = "${sectionKey}_header") {
+    item(key = "${sectionKey}_header", contentType = "section_header") {
         SectionHeader(
             title = title,
             actionLabel = if (isTelugu) "అన్నీ" else "See All",
@@ -940,7 +993,11 @@ private fun LazyListScope.productGridSection(
         )
     }
     val rows = products.chunked(2)
-    items(rows.size, key = { idx -> "${sectionKey}_row_$idx" }) { rowIdx ->
+    items(
+        count = rows.size,
+        key = { idx -> "${sectionKey}_row_${rows[idx].firstOrNull()?.id ?: idx}" },
+        contentType = { "product_pair_row" }
+    ) { rowIdx ->
         val pair = rows[rowIdx]
         Row(
             modifier = Modifier
