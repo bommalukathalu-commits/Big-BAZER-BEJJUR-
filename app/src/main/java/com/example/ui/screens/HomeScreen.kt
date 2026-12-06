@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,11 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
@@ -125,12 +129,13 @@ fun HomeScreen(
     shopSettings: ShopSettings = ShopSettings(),
     onQuickTagClick: (String) -> Unit = {},
     onOpenOrders: () -> Unit = {},
-    onOpenWishlist: () -> Unit = {}
+    onOpenWishlist: () -> Unit = {},
+    onReshuffleProducts: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+    val gridState = rememberLazyGridState()
+    val showScrollToTop by remember { derivedStateOf { gridState.firstVisibleItemIndex >= 6 } }
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
     val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
@@ -139,7 +144,6 @@ fun HomeScreen(
     val activeBanners = remember(banners) { banners.filter { it.isActive } }
     val activeCoupons = remember(coupons) { coupons.filter { it.isActive && it.usedCount < it.usageLimit } }
 
-    val allProductRows = remember(products) { products.chunked(2) }
     val budgetTiers = remember(products, isTelugu) {
         listOf(
             Triple(99, if (isTelugu) "₹99 లోపు" else "Under ₹99", Color(0xFF047857)),
@@ -152,15 +156,21 @@ fun HomeScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-    LazyColumn(
-        state = listState,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val cols = when {
+            maxWidth >= 900.dp -> 4
+            maxWidth >= 600.dp -> 3
+            else -> 2
+        }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(cols),
+        state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Brand Top Bar + Search
-        item {
+        item(key = "home_top_bar", span = { GridItemSpan(maxLineSpan) }, contentType = "top_bar") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -325,7 +335,7 @@ fun HomeScreen(
         }
 
         if (availableUpdate != null) {
-            item {
+            item(key = "home_update_card", span = { GridItemSpan(maxLineSpan) }, contentType = "update_banner") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     shape = RoundedCornerShape(16.dp),
@@ -367,7 +377,7 @@ fun HomeScreen(
 
         // Admin Custom Active Banners (only shown if Owner created custom banners)
         if (activeBanners.isNotEmpty()) {
-            item(key = "custom_banners_strip", contentType = "banners") {
+            item(key = "custom_banners_strip", span = { GridItemSpan(maxLineSpan) }, contentType = "banners") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -389,7 +399,7 @@ fun HomeScreen(
         }
 
         // Categories Strip
-        item(key = "categories_strip", contentType = "categories") {
+        item(key = "categories_strip", span = { GridItemSpan(maxLineSpan) }, contentType = "categories") {
             Column {
                 SectionHeader(title = strings.shopByCategory, actionLabel = strings.viewAll, onAction = onViewAllCatalog)
                 Spacer(Modifier.height(10.dp))
@@ -436,7 +446,7 @@ fun HomeScreen(
 
         // Active Offers & Coupons
         if (activeCoupons.isNotEmpty()) {
-            item(key = "coupons_strip", contentType = "coupons") {
+            item(key = "coupons_strip", span = { GridItemSpan(maxLineSpan) }, contentType = "coupons") {
                 Column {
                     SectionHeader(title = strings.specialOffers, actionLabel = null, onAction = {})
                     Spacer(Modifier.height(8.dp))
@@ -493,7 +503,7 @@ fun HomeScreen(
 
         // Budget Store Quick Deals (Under ₹99, ₹199, ₹499)
         if (products.isNotEmpty()) {
-            item(key = "budget_strip", contentType = "budget") {
+            item(key = "budget_strip", span = { GridItemSpan(maxLineSpan) }, contentType = "budget") {
                 Column {
                     SectionHeader(title = strings.budgetStore, actionLabel = strings.viewAll, onAction = onViewAllCatalog)
                     Spacer(Modifier.height(8.dp))
@@ -533,7 +543,7 @@ fun HomeScreen(
         }
 
         if (products.isEmpty()) {
-            item {
+            item(key = "home_empty_products", span = { GridItemSpan(maxLineSpan) }, contentType = "empty_state") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -560,22 +570,60 @@ fun HomeScreen(
                 }
             }
         } else {
-            productGridSection(
-                sectionKey = "all_products",
-                title = if (isTelugu) "అన్ని వస్తువులు (${products.size})" else "All Products (${products.size})",
-                productRows = allProductRows,
-                isTelugu = isTelugu,
-                wishlistIds = wishlistIds,
-                actionLabel = null,
-                onViewAll = onViewAllCatalog,
-                onProductClick = onProductClick,
-                onToggleWishlist = onToggleWishlist,
-                onQuickAdd = onQuickAdd
-            )
+            item(key = "all_products_header", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isTelugu) "అన్ని వస్తువులు (${products.size})" else "All Products (${products.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = onReshuffleProducts,
+                        modifier = Modifier.testTag("home_shuffle_products_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isTelugu) "మిక్స్" else "Shuffle")
+                    }
+                }
+            }
+            itemsIndexed(
+                items = products,
+                key = { _, p -> p.id },
+                contentType = { _, _ -> "product_card" }
+            ) { index, product ->
+                val col = index % cols
+                val padStart = if (col == 0) 16.dp else 6.dp
+                val padEnd = if (col == cols - 1) 16.dp else 6.dp
+                val onCardClick = remember(product.id) { { onProductClick(product.id) } }
+                val onWishlistClick = remember(product.id) { { onToggleWishlist(product) } }
+                val onAddClick = remember(product.id) { { onQuickAdd(product) } }
+                ProductCard(
+                    product = product,
+                    isTelugu = isTelugu,
+                    isWishlisted = product.id in wishlistIds,
+                    onClick = onCardClick,
+                    onToggleWishlist = onWishlistClick,
+                    onQuickAdd = onAddClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = padStart, end = padEnd)
+                )
+            }
         }
 
         // Bejjur Store Promise & Quick Customer Actions Card
-        item {
+        item(key = "home_promise_card", span = { GridItemSpan(maxLineSpan) }, contentType = "promise_card") {
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
@@ -679,7 +727,7 @@ fun HomeScreen(
             .padding(end = 16.dp, bottom = 16.dp)
     ) {
         SmallFloatingActionButton(
-            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+            onClick = { scope.launch { gridState.animateScrollToItem(0) } },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.testTag("home_scroll_top_btn")
@@ -787,55 +835,6 @@ private fun SectionHeader(title: String, actionLabel: String?, onAction: () -> U
         if (actionLabel != null) {
             TextButton(onClick = onAction) {
                 Text(actionLabel)
-            }
-        }
-    }
-}
-
-private fun LazyListScope.productGridSection(
-    sectionKey: String,
-    title: String,
-    productRows: List<List<Product>>,
-    isTelugu: Boolean,
-    wishlistIds: Set<String>,
-    actionLabel: String? = if (isTelugu) "అన్నీ" else "See All",
-    onViewAll: () -> Unit,
-    onProductClick: (String) -> Unit,
-    onToggleWishlist: (Product) -> Unit,
-    onQuickAdd: (Product) -> Unit
-) {
-    item(key = "${sectionKey}_header", contentType = "section_header") {
-        SectionHeader(
-            title = title,
-            actionLabel = actionLabel,
-            onAction = onViewAll
-        )
-    }
-    items(
-        count = productRows.size,
-        key = { idx -> "${sectionKey}_row_${productRows[idx].firstOrNull()?.id ?: idx}" },
-        contentType = { "product_pair_row" }
-    ) { rowIdx ->
-        val pair = productRows[rowIdx]
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            pair.forEach { product ->
-                ProductCard(
-                    product = product,
-                    isTelugu = isTelugu,
-                    isWishlisted = product.id in wishlistIds,
-                    onClick = { onProductClick(product.id) },
-                    onToggleWishlist = { onToggleWishlist(product) },
-                    onQuickAdd = { onQuickAdd(product) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (pair.size == 1) {
-                Spacer(Modifier.weight(1f))
             }
         }
     }

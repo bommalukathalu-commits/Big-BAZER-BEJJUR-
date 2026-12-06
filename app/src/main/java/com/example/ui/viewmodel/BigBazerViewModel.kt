@@ -34,6 +34,7 @@ import com.example.data.util.isQuotaExceededError
 import com.example.data.util.unwrapFirestoreMessage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -46,10 +47,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import kotlin.random.Random
 
 data class CheckoutSummary(
     val subtotal: Double = 0.0,
@@ -100,6 +104,7 @@ class BigBazerViewModel(
 
     private val seenNotificationIds = mutableSetOf<String>()
     private val inFlightCartKeys = mutableSetOf<String>()
+    private val _shuffleSeed = MutableStateFlow(Random.nextLong())
 
     init {
         viewModelScope.launch {
@@ -121,6 +126,10 @@ class BigBazerViewModel(
         _adminConsoleOpen.value = open
     }
 
+    fun reshuffleProducts() {
+        _shuffleSeed.value = Random.nextLong()
+    }
+
     val userProfile: StateFlow<UserProfile?> = storeRepo.observeUserProfile(currentUserId)
         .resilientStream("profile", null) { storeRepo.getCachedUserProfile(currentUserId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
@@ -132,6 +141,20 @@ class BigBazerViewModel(
     val products: StateFlow<List<Product>> = storeRepo.observeActiveProducts()
         .resilientStream("products", emptyList()) { storeRepo.getCachedActiveProducts() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val shuffledProducts: StateFlow<List<Product>> = combine(products, _shuffleSeed) { list, seed ->
+        if (list.size <= 1) list
+        else list.sortedBy { p -> mixSeed(seed, p.id) }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private fun mixSeed(seed: Long, id: String): Long {
+        var h = seed xor id.hashCode().toLong()
+        h = (h xor (h ushr 30)) * -0x40a7b892e31b1a47L
+        h = (h xor (h ushr 27)) * -0x6b2fb644ecceee15L
+        return h xor (h ushr 31)
+    }
 
     val banners: StateFlow<List<Banner>> = storeRepo.observeBanners()
         .resilientStream("banners", emptyList()) { storeRepo.getCachedBanners() }

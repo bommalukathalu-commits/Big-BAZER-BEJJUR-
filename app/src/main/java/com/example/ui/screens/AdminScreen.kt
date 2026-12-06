@@ -409,6 +409,7 @@ private fun AdminProductsTab(
     var stockFilter by remember { mutableStateOf("ALL") } // ALL, LOW, OUT, VIDEO
     var sortMode by remember { mutableStateOf("NEWEST") } // NEWEST, PRICE_ASC, PRICE_DESC, STOCK_ASC
     var zoomedProduct by remember { mutableStateOf<Product?>(null) }
+    var confirmDeleteProduct by remember { mutableStateOf<Product?>(null) }
 
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -686,7 +687,7 @@ private fun AdminProductsTab(
                             }) {
                                 Icon(Icons.Default.Edit, contentDescription = "Edit")
                             }
-                            IconButton(onClick = { onSoftDeleteProduct(p, "Owner moved to Recycle Bin") }) {
+                            IconButton(onClick = { confirmDeleteProduct = p }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Move to Recycle Bin", tint = ErrorRed)
                             }
                         }
@@ -712,6 +713,29 @@ private fun AdminProductsTab(
                 Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Back to top")
             }
         }
+    }
+
+    confirmDeleteProduct?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteProduct = null },
+            title = { Text("Move to Recycle Bin?") },
+            text = { Text("Are you sure you want to remove '${target.nameEn}' from the store? You can restore it anytime from Recycle Bin.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSoftDeleteProduct(target, "Owner moved to Recycle Bin")
+                        confirmDeleteProduct = null
+                    }
+                ) {
+                    Text("Move to Bin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteProduct = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     zoomedProduct?.primaryImageUrl()?.let { imgUrl ->

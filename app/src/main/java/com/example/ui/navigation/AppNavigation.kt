@@ -158,7 +158,7 @@ fun BigBazerAppRoot(
             .components { add(CloudImageFetcherFactory(appCtx, db)) }
             .memoryCache {
                 MemoryCache.Builder(appCtx)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.30)
                     .build()
             }
             .diskCache {
@@ -322,6 +322,7 @@ private fun AuthenticatedStoreApp(
     val userProfile by vm.userProfile.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val products by vm.products.collectAsStateWithLifecycle()
+    val shuffledProducts by vm.shuffledProducts.collectAsStateWithLifecycle()
     val banners by vm.banners.collectAsStateWithLifecycle()
     val coupons by vm.coupons.collectAsStateWithLifecycle()
     val shopSettings by vm.shopSettings.collectAsStateWithLifecycle()
@@ -821,7 +822,7 @@ private fun AuthenticatedStoreApp(
                         language = language,
                         searchQuery = searchQuery,
                         categories = categories,
-                        products = products,
+                        products = shuffledProducts,
                         banners = banners,
                         coupons = coupons,
                         wishlist = wishlist,
@@ -868,7 +869,8 @@ private fun AuthenticatedStoreApp(
                             navigateToTab(MainTab.CATALOG)
                         },
                         onOpenOrders = { navigateToTab(MainTab.ORDERS) },
-                        onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) }
+                        onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) },
+                        onReshuffleProducts = vm::reshuffleProducts
                     )
                     MainTab.CATALOG -> CatalogScreen(
                         language = language,
@@ -876,7 +878,7 @@ private fun AuthenticatedStoreApp(
                         selectedCategoryId = selectedCategoryId,
                         maxPriceFilter = maxPriceFilter,
                         categories = categories,
-                        products = products,
+                        products = shuffledProducts,
                         wishlist = wishlist,
                         onSearchChange = vm::setSearchQuery,
                         onCategorySelect = vm::selectCategory,

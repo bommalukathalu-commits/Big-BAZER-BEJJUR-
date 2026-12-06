@@ -106,7 +106,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
@@ -132,7 +131,7 @@ fun CloudProductImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    decodeMaxPx: Int = 520
+    decodeMaxPx: Int = 360
 ) {
     val context = LocalContext.current
     val imageLoader = LocalAppImageLoader.current
@@ -158,7 +157,9 @@ fun CloudProductImage(
                 .size(decodeMaxPx)
                 .precision(Precision.INEXACT)
                 .allowRgb565(true)
-                .setParameter("retry", retryAttempt, memoryCacheKey = null)
+                .apply {
+                    if (retryAttempt > 0) setParameter("retry", retryAttempt, memoryCacheKey = null)
+                }
                 .build()
         }
         Box(
@@ -170,9 +171,8 @@ fun CloudProductImage(
                 imageLoader = imageLoader,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                onState = { state ->
-                    loadFailed = state is AsyncImagePainter.State.Error
-                },
+                onSuccess = { if (loadFailed) loadFailed = false },
+                onError = { if (!loadFailed) loadFailed = true },
                 modifier = Modifier.fillMaxSize()
             )
             if (loadFailed) {
@@ -620,6 +620,13 @@ fun categoryAccentColor(categoryId: String, iconKey: String, nameEn: String = ""
     }
 }
 
+private val ProductCardShape = RoundedCornerShape(18.dp)
+private val DiscountBadgeShape = RoundedCornerShape(bottomEnd = 12.dp)
+private val VideoBadgeShape = RoundedCornerShape(10.dp)
+private val AddBtnShape = RoundedCornerShape(10.dp)
+private val StarTintColor = Color(0xFFF59E0B)
+private val OverlayBadgeBg = Color.Black.copy(alpha = 0.72f)
+
 @Composable
 fun ProductCard(
     product: Product,
@@ -630,9 +637,25 @@ fun ProductCard(
     onQuickAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val discount = product.computedDiscountPercent()
+    val discount = remember(product.id, product.originalPrice, product.sellingPrice, product.discountPercent) {
+        product.computedDiscountPercent()
+    }
+    val primaryImage = remember(product.id, product.imageUrls, product.imageIds) {
+        product.primaryImageUrl()
+    }
+    val hasVideo = remember(product.id, product.videoUrl, product.videoId) {
+        product.hasVideo()
+    }
+    val inStock = product.stock > 0 && product.isAvailable
+    val displayTitle = remember(product.id, isTelugu, product.nameEn, product.nameTe) {
+        product.localizedName(isTelugu)
+    }
+    val ratingLabel = remember(product.reviewCount, product.ratingAverage) {
+        if (product.reviewCount > 0) "${(product.ratingAverage * 10).toInt() / 10.0}" else "New"
+    }
+
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = ProductCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -647,16 +670,15 @@ fun ProductCard(
                     .aspectRatio(1f)
             ) {
                 CloudProductImage(
-                    imageUrl = product.primaryImageUrl(),
-                    contentDescription = product.localizedName(isTelugu),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    imageUrl = primaryImage,
+                    contentDescription = displayTitle,
+                    decodeMaxPx = 360,
+                    modifier = Modifier.fillMaxSize()
                 )
                 if (discount > 0) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(bottomEnd = 12.dp),
+                        shape = DiscountBadgeShape,
                         modifier = Modifier.align(Alignment.TopStart)
                     ) {
                         Text(
@@ -684,10 +706,10 @@ fun ProductCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                if (product.hasVideo() && product.stock > 0 && product.isAvailable) {
+                if (hasVideo && inStock) {
                     Surface(
-                        color = Color.Black.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(10.dp),
+                        color = OverlayBadgeBg,
+                        shape = VideoBadgeShape,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(6.dp)
@@ -711,9 +733,9 @@ fun ProductCard(
                         }
                     }
                 }
-                if (product.stock <= 0 || !product.isAvailable) {
+                if (!inStock) {
                     Surface(
-                        color = Color.Black.copy(alpha = 0.7f),
+                        color = OverlayBadgeBg,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -738,7 +760,7 @@ fun ProductCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = product.localizedName(isTelugu),
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -772,30 +794,30 @@ fun ProductCard(
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            tint = Color(0xFFF59E0B),
+                            tint = StarTintColor,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (product.reviewCount > 0) String.format("%.1f", product.ratingAverage) else "New",
+                            text = ratingLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Surface(
-                        color = if (product.stock > 0 && product.isAvailable)
+                        color = if (inStock)
                             MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = AddBtnShape,
                         modifier = Modifier
-                            .clickable(enabled = product.stock > 0 && product.isAvailable, onClick = onQuickAdd)
+                            .clickable(enabled = inStock, onClick = onQuickAdd)
                             .testTag("quick_add_${product.id}")
                     ) {
                         Text(
                             text = if (isTelugu) "+ కార్ట్" else "+ Add",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (product.stock > 0 && product.isAvailable)
+                            color = if (inStock)
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

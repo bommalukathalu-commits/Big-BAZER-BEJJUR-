@@ -125,11 +125,11 @@ fun CatalogScreen(
     val scope = rememberCoroutineScope()
     val wishlistIds = remember(wishlist) { wishlist.map { it.productId }.toSet() }
     val activeCategories = remember(categories) { categories.filter { it.isActive } }
-    var sortMode by remember { mutableStateOf("NEWEST") }
+    var sortMode by remember { mutableStateOf("RANDOM") }
     var inStockOnly by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
     val showScrollToTop by remember { derivedStateOf { gridState.firstVisibleItemIndex >= 4 } }
-    val hasActiveFilter = searchQuery.isNotBlank() || selectedCategoryId != null || maxPriceFilter != null || inStockOnly || sortMode != "NEWEST"
+    val hasActiveFilter = searchQuery.isNotBlank() || selectedCategoryId != null || maxPriceFilter != null || inStockOnly || sortMode != "RANDOM"
 
     LaunchedEffect(selectedCategoryId, maxPriceFilter, searchQuery, sortMode, inStockOnly) {
         gridState.scrollToItem(0)
@@ -149,6 +149,7 @@ fun CatalogScreen(
             matchesCat && matchesPrice && matchesQuery && matchesStock
         }.let { list ->
             when (sortMode) {
+                "NEWEST" -> list.sortedByDescending { it.createdAt?.seconds ?: 0L }
                 "PRICE_ASC" -> list.sortedBy { it.sellingPrice }
                 "PRICE_DESC" -> list.sortedByDescending { it.sellingPrice }
                 "DISCOUNT" -> list.sortedByDescending { it.computedDiscountPercent() }
@@ -205,6 +206,13 @@ fun CatalogScreen(
 
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = sortMode == "RANDOM",
+                        onClick = { sortMode = "RANDOM" },
+                        label = { Text(if (isTelugu) "మిక్స్ (రాండమ్)" else "Mix (Random)") }
+                    )
+                }
                 item {
                     FilterChip(
                         selected = sortMode == "NEWEST",
@@ -268,7 +276,7 @@ fun CatalogScreen(
                             onSearchChange("")
                             onCategorySelect(null)
                             onMaxPriceChange(null)
-                            sortMode = "NEWEST"
+                            sortMode = "RANDOM"
                             inStockOnly = false
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)

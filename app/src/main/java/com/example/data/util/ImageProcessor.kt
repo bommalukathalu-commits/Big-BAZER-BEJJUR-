@@ -26,6 +26,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.util.Collections
 import okio.Buffer
+import okio.Path.Companion.toOkioPath
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.min
@@ -176,13 +177,16 @@ object ImageProcessor {
             }
         }
 
-    fun getCachedCloudImageBytes(context: Context, imageId: String): ByteArray? {
+    fun getCachedCloudImageFile(context: Context, imageId: String): File? {
         if (imageId.isBlank()) return null
         return runCatching {
             val file = cacheFileFor(context, imageId)
-            if (file.exists() && file.length() > 0L) file.readBytes() else null
+            if (file.exists() && file.length() > 0L) file else null
         }.getOrNull()
     }
+
+    fun getCachedCloudImageBytes(context: Context, imageId: String): ByteArray? =
+        getCachedCloudImageFile(context, imageId)?.let { runCatching { it.readBytes() }.getOrNull() }
 
     fun cacheCloudImageBytes(context: Context, imageId: String, bytes: ByteArray) {
         if (imageId.isBlank() || bytes.isEmpty()) return
@@ -249,20 +253,20 @@ private class CloudImageFetcher(
 ) : Fetcher {
     companion object {
         // Limit parallel multi-hundred-KB Firestore image fetches so mobile networks don't time out
-        private val fetchSemaphore = Semaphore(permits = 4)
+        private val fetchSemaphore = Semaphore(permits = 6)
         @Volatile
         private var quotaPausedUntilMs: Long = 0L
         private val missingImageIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     }
 
     override suspend fun fetch(): FetchResult {
-        // 1. Serve immediately from local disk cache (0 Firestore reads)
-        val cachedBytes = withContext(Dispatchers.IO) {
-            ImageProcessor.getCachedCloudImageBytes(context, imageId)
+        // 1. Serve immediately from local disk cache via zero-copy file path (0 Firestore reads, 0 extra RAM buffer)
+        val cachedFile = withContext(Dispatchers.IO) {
+            ImageProcessor.getCachedCloudImageFile(context, imageId)
         }
-        if (cachedBytes != null && cachedBytes.isNotEmpty()) {
+        if (cachedFile != null) {
             return SourceResult(
-                source = ImageSource(Buffer().write(cachedBytes), context),
+                source = ImageSource(file = cachedFile.toOkioPath(), diskCacheKey = "cloud_$imageId"),
                 mimeType = "image/jpeg",
                 dataSource = DataSource.DISK
             )
@@ -270,12 +274,12 @@ private class CloudImageFetcher(
 
         // 2. Fetch via Firestore offline cache first, then server only if needed & quota isn't paused
         return fetchSemaphore.withPermit {
-            val recheck = withContext(Dispatchers.IO) {
-                ImageProcessor.getCachedCloudImageBytes(context, imageId)
+            val recheckFile = withContext(Dispatchers.IO) {
+                ImageProcessor.getCachedCloudImageFile(context, imageId)
             }
-            if (recheck != null && recheck.isNotEmpty()) {
+            if (recheckFile != null) {
                 return@withPermit SourceResult(
-                    source = ImageSource(Buffer().write(recheck), context),
+                    source = ImageSource(file = recheckFile.toOkioPath(), diskCacheKey = "cloud_$imageId"),
                     mimeType = "image/jpeg",
                     dataSource = DataSource.DISK
                 )
