@@ -834,6 +834,8 @@ private fun AuthenticatedStoreApp(
                         onSearchChange = vm::setSearchQuery,
                         onSearchSubmit = { navigateToTab(MainTab.CATALOG) },
                         onCategoryClick = { catId ->
+                            vm.setSearchQuery("")
+                            vm.setMaxPriceFilter(null)
                             vm.selectCategory(catId)
                             navigateToTab(MainTab.CATALOG)
                         },
@@ -847,11 +849,13 @@ private fun AuthenticatedStoreApp(
                         onOpenNotifications = { navigateToTab(MainTab.ACCOUNT) },
                         onShareApp = openAppShareDialog,
                         onViewAllCatalog = {
+                            vm.setSearchQuery("")
                             vm.selectCategory(null)
                             vm.setMaxPriceFilter(null)
                             navigateToTab(MainTab.CATALOG)
                         },
                         onBudgetClick = { cap ->
+                            vm.setSearchQuery("")
                             vm.selectCategory(null)
                             vm.setMaxPriceFilter(cap)
                             navigateToTab(MainTab.CATALOG)
@@ -863,9 +867,22 @@ private fun AuthenticatedStoreApp(
                         },
                         shopSettings = shopSettings,
                         onQuickTagClick = { term ->
-                            vm.selectCategory(null)
+                            val q = term.trim().lowercase()
+                            val matchedCat = categories.firstOrNull { cat ->
+                                cat.isActive && (
+                                    cat.nameEn.equals(q, ignoreCase = true) ||
+                                        cat.nameEn.lowercase().contains(q) ||
+                                        cat.id.lowercase().contains(q)
+                                    )
+                            }
                             vm.setMaxPriceFilter(null)
-                            vm.setSearchQuery(term)
+                            if (matchedCat != null) {
+                                vm.setSearchQuery("")
+                                vm.selectCategory(matchedCat.id)
+                            } else {
+                                vm.selectCategory(null)
+                                vm.setSearchQuery(term)
+                            }
                             navigateToTab(MainTab.CATALOG)
                         },
                         onOpenOrders = { navigateToTab(MainTab.ORDERS) },

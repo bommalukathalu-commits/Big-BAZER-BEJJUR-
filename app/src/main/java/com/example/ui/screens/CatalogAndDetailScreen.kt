@@ -135,15 +135,39 @@ fun CatalogScreen(
         gridState.scrollToItem(0)
     }
 
-    val filtered = remember(products, searchQuery, selectedCategoryId, maxPriceFilter, sortMode, inStockOnly) {
+    val selectedCategory = remember(selectedCategoryId, activeCategories) {
+        activeCategories.firstOrNull { it.id == selectedCategoryId }
+    }
+    val categoryMap = remember(activeCategories) {
+        activeCategories.associateBy { it.id }
+    }
+
+    val filtered = remember(products, searchQuery, selectedCategoryId, selectedCategory, categoryMap, maxPriceFilter, sortMode, inStockOnly) {
+        val q = searchQuery.trim().lowercase()
+        val qSingular = if (q.length >= 4 && q.endsWith("s")) q.dropLast(1) else q
+        val selectedNameNorm = selectedCategory?.nameEn?.trim()?.lowercase().orEmpty()
+        val selectedNameSingular = if (selectedNameNorm.length >= 4 && selectedNameNorm.endsWith("s")) {
+            selectedNameNorm.dropLast(1)
+        } else selectedNameNorm
+
         products.filter { p ->
-            val matchesCat = selectedCategoryId == null || p.categoryId == selectedCategoryId
+            val pCatNorm = p.categoryNameEn.trim().lowercase()
+            val pCatSingular = if (pCatNorm.length >= 4 && pCatNorm.endsWith("s")) pCatNorm.dropLast(1) else pCatNorm
+            val matchesCat = selectedCategoryId == null ||
+                p.categoryId == selectedCategoryId ||
+                (selectedCategory != null && (
+                    pCatNorm == selectedNameNorm ||
+                        p.categoryNameEn.equals(selectedCategory.nameTe, ignoreCase = true) ||
+                        (selectedNameSingular.isNotBlank() && pCatSingular == selectedNameSingular)
+                    ))
             val matchesPrice = maxPriceFilter == null || p.sellingPrice <= maxPriceFilter
-            val q = searchQuery.trim().lowercase()
+            val catTe = categoryMap[p.categoryId]?.nameTe?.lowercase().orEmpty()
             val matchesQuery = q.isBlank() ||
                 p.nameEn.lowercase().contains(q) ||
                 p.nameTe.lowercase().contains(q) ||
-                p.categoryNameEn.lowercase().contains(q) ||
+                pCatNorm.contains(q) ||
+                pCatNorm.contains(qSingular) ||
+                catTe.contains(q) ||
                 p.sku.lowercase().contains(q)
             val matchesStock = !inStockOnly || (p.stock > 0 && p.isAvailable)
             matchesCat && matchesPrice && matchesQuery && matchesStock
@@ -298,11 +322,35 @@ fun CatalogScreen(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = strings.noProductsYet,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = if (products.isEmpty()) {
+                                strings.noProductsYet
+                            } else if (isTelugu) {
+                                "ఈ వర్గంలో లేదా ఫిల్టర్‌లో వస్తువులు లేవు"
+                            } else {
+                                "No matching products found for this filter"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (products.isNotEmpty() && hasActiveFilter) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSearchChange("")
+                                    onCategorySelect(null)
+                                    onMaxPriceChange(null)
+                                    sortMode = "RANDOM"
+                                    inStockOnly = false
+                                }
+                            ) {
+                                Text(if (isTelugu) "అన్ని వస్తువులు చూపించు (${products.size})" else "Show All Products (${products.size})")
+                            }
+                        }
+                    }
                 }
             } else {
                 LazyVerticalGrid(

@@ -416,10 +416,13 @@ private fun AdminProductsTab(
     val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex >= 4 } }
     val activeCategories = remember(categories) { categories.filter { it.isActive } }
 
-    val filteredProducts = remember(products, searchQuery, selectedCategoryId, stockFilter, sortMode) {
+    val filteredProducts = remember(products, searchQuery, selectedCategoryId, activeCategories, stockFilter, sortMode) {
         val q = searchQuery.trim().lowercase()
+        val selectedCat = activeCategories.firstOrNull { it.id == selectedCategoryId }
         products.filter { p ->
-            val matchesCat = selectedCategoryId == null || p.categoryId == selectedCategoryId
+            val matchesCat = selectedCategoryId == null ||
+                p.categoryId == selectedCategoryId ||
+                (selectedCat != null && p.categoryNameEn.equals(selectedCat.nameEn, ignoreCase = true))
             val matchesQuery = q.isBlank() ||
                 p.nameEn.lowercase().contains(q) ||
                 p.nameTe.lowercase().contains(q) ||
