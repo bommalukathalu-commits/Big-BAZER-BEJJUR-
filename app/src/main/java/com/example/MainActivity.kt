@@ -14,6 +14,7 @@ import com.example.data.util.AppLanguage
 import com.example.data.util.AppThemeMode
 import com.example.data.util.LocalNotificationHelper
 import com.example.data.util.PreferencesManager
+import com.example.data.util.configureAppCheck
 import com.example.ui.navigation.BigBazerAppRoot
 import com.example.ui.theme.BigBazerTheme
 
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         LocalNotificationHelper.ensureChannels(applicationContext)
         pendingOpenTarget = intent?.getStringExtra(LocalNotificationHelper.EXTRA_OPEN_TARGET)

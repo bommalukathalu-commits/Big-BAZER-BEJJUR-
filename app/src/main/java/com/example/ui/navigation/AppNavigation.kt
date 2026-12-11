@@ -110,6 +110,7 @@ import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.ProductDetailScreen
+import com.example.ui.screens.VisualSearchScreen
 import com.example.ui.viewmodel.BigBazerViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -128,6 +129,7 @@ sealed interface OverlayRoute {
     data class ProductDetail(val productId: String) : OverlayRoute
     data object Checkout : OverlayRoute
     data object AdminPanel : OverlayRoute
+    data object VisualSearch : OverlayRoute
 }
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -353,6 +355,7 @@ private fun AuthenticatedStoreApp(
     val isQuotaExceeded by vm.isQuotaExceeded.collectAsStateWithLifecycle()
     val liveNewOrders by vm.liveNewOrders.collectAsStateWithLifecycle()
     val incomingOrderAlert by vm.incomingOrderAlert.collectAsStateWithLifecycle()
+    val visualSearchState by vm.visualSearchState.collectAsStateWithLifecycle()
 
     var hasNotifPerm by remember { mutableStateOf(LocalNotificationHelper.hasNotificationPermission(context)) }
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -382,12 +385,22 @@ private fun AuthenticatedStoreApp(
 
     fun popOverlay() {
         if (overlayStack.isNotEmpty()) {
+            val popped = overlayStack.last()
+            if (popped == OverlayRoute.VisualSearch) {
+                vm.clearVisualSearch()
+            }
             overlayStack = overlayStack.dropLast(1)
         }
     }
 
     fun clearOverlays() {
+        vm.clearVisualSearch()
         overlayStack = emptyList()
+    }
+
+    fun openVisualSearch() {
+        vm.clearVisualSearch()
+        pushOverlay(OverlayRoute.VisualSearch)
     }
 
     fun openAdminOrdersTab() {
@@ -635,6 +648,35 @@ private fun AuthenticatedStoreApp(
             } else {
                 popOverlay()
             }
+        }
+        OverlayRoute.VisualSearch -> {
+            VisualSearchScreen(
+                language = language,
+                uiState = visualSearchState,
+                wishlist = wishlist,
+                shopSettings = shopSettings,
+                onAnalyzePhoto = vm::analyzeVisualSearchPhoto,
+                onRetakePhoto = vm::clearVisualSearch,
+                onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
+                onToggleWishlist = vm::toggleWishlist,
+                onQuickAdd = { prod -> vm.addToCart(prod) },
+                onSearchKeywordClick = { kw ->
+                    vm.setMaxPriceFilter(null)
+                    vm.selectCategory(null)
+                    vm.setSearchQuery(kw)
+                    clearOverlays()
+                    navigateToTab(MainTab.CATALOG)
+                },
+                onBrowseStore = {
+                    vm.setSearchQuery("")
+                    vm.selectCategory(null)
+                    vm.setMaxPriceFilter(null)
+                    clearOverlays()
+                    navigateToTab(MainTab.CATALOG)
+                },
+                onBack = ::popOverlay
+            )
+            return
         }
         OverlayRoute.None -> Unit
     }
@@ -887,7 +929,8 @@ private fun AuthenticatedStoreApp(
                         },
                         onOpenOrders = { navigateToTab(MainTab.ORDERS) },
                         onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) },
-                        onReshuffleProducts = vm::reshuffleProducts
+                        onReshuffleProducts = vm::reshuffleProducts,
+                        onVisualSearchClick = ::openVisualSearch
                     )
                     MainTab.CATALOG -> CatalogScreen(
                         language = language,
@@ -902,7 +945,8 @@ private fun AuthenticatedStoreApp(
                         onMaxPriceChange = vm::setMaxPriceFilter,
                         onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
                         onToggleWishlist = vm::toggleWishlist,
-                        onQuickAdd = { prod -> vm.addToCart(prod) }
+                        onQuickAdd = { prod -> vm.addToCart(prod) },
+                        onVisualSearchClick = ::openVisualSearch
                     )
                     MainTab.CART -> CartScreen(
                         language = language,

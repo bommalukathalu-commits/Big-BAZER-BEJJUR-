@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -130,7 +131,8 @@ fun HomeScreen(
     onQuickTagClick: (String) -> Unit = {},
     onOpenOrders: () -> Unit = {},
     onOpenWishlist: () -> Unit = {},
-    onReshuffleProducts: () -> Unit = {}
+    onReshuffleProducts: () -> Unit = {},
+    onVisualSearchClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -288,9 +290,21 @@ fun HomeScreen(
                         }
                     },
                     trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                            IconButton(
+                                onClick = onVisualSearchClick,
+                                modifier = Modifier.testTag("home_camera_search_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = strings.cameraSearchDesc,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     },

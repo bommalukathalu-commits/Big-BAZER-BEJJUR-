@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -118,7 +119,8 @@ fun CatalogScreen(
     onMaxPriceChange: (Int?) -> Unit = {},
     onProductClick: (String) -> Unit,
     onToggleWishlist: (Product) -> Unit,
-    onQuickAdd: (Product) -> Unit
+    onQuickAdd: (Product) -> Unit,
+    onVisualSearchClick: () -> Unit = {}
 ) {
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
@@ -190,9 +192,21 @@ fun CatalogScreen(
                 placeholder = { Text(strings.searchPlaceholder) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                        IconButton(
+                            onClick = onVisualSearchClick,
+                            modifier = Modifier.testTag("catalog_camera_search_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = strings.cameraSearchDesc,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 },

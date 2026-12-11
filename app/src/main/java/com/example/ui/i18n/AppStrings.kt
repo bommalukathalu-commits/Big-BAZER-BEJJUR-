@@ -113,7 +113,9 @@ data class AppStrings(
     val photosTab: String,
     val watchVideoTab: String,
     val videoBadge: String,
-    val loadingVideo: String
+    val loadingVideo: String,
+    val visualSearchTitle: String,
+    val cameraSearchDesc: String
 )
 
 fun getStrings(lang: AppLanguage): AppStrings = if (lang == AppLanguage.TELUGU) TeluguStrings else EnglishStrings
@@ -229,7 +231,9 @@ private val EnglishStrings = AppStrings(
     photosTab = "Photos",
     watchVideoTab = "Product Video",
     videoBadge = "Video",
-    loadingVideo = "Loading video..."
+    loadingVideo = "Loading video...",
+    visualSearchTitle = "Visual Search",
+    cameraSearchDesc = "Search by Photo (Camera & Gallery)"
 )
 
 private val TeluguStrings = AppStrings(
@@ -343,5 +347,7 @@ private val TeluguStrings = AppStrings(
     photosTab = "ఫోటోలు",
     watchVideoTab = "వస్తువు వీడియో",
     videoBadge = "వీడియో",
-    loadingVideo = "వీడియో లోడ్ అవుతోంది..."
+    loadingVideo = "వీడియో లోడ్ అవుతోంది...",
+    visualSearchTitle = "ఫోటోతో వెతకండి",
+    cameraSearchDesc = "కెమెరా & గ్యాలరీతో వస్తువు వెతకండి"
 )

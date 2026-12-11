@@ -210,6 +210,9 @@ object ImageProcessor {
     private fun safeFileName(imageId: String): String =
         imageId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
 
+    fun scaleDownForAi(bitmap: Bitmap, maxDim: Int = 800): Bitmap =
+        scaleDownIfNeeded(bitmap, maxDim)
+
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height

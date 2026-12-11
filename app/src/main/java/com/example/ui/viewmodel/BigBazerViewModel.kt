@@ -29,6 +29,9 @@ import com.example.data.repository.StoreRepository
 import com.example.data.util.AdminOrderAlertHelper
 import com.example.data.util.LocalNotificationHelper
 import com.example.data.util.ProcessedImagePayload
+import com.example.data.util.VisualMatchStatus
+import com.example.data.util.VisualProductSearchHelper
+import com.example.data.util.VisualSearchResult
 import com.example.data.util.isNonRetryableFirestoreError
 import com.example.data.util.isQuotaExceededError
 import com.example.data.util.unwrapFirestoreMessage
@@ -36,6 +39,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.random.Random
 
@@ -61,6 +67,18 @@ data class CheckoutSummary(
     val deliveryCharge: Double = 0.0,
     val totalAmount: Double = 0.0
 )
+
+sealed interface VisualSearchUiState {
+    data object Idle : VisualSearchUiState
+    data class Analyzing(val previewBitmap: android.graphics.Bitmap) : VisualSearchUiState
+    data class Result(
+        val previewBitmap: android.graphics.Bitmap,
+        val analysis: VisualSearchResult,
+        val matchedProducts: List<Product>,
+        val relatedProducts: List<Product>
+    ) : VisualSearchUiState
+    data class Error(val previewBitmap: android.graphics.Bitmap?, val message: String) : VisualSearchUiState
+}
 
 class BigBazerViewModel(
     private val storeRepo: StoreRepository,
@@ -102,6 +120,11 @@ class BigBazerViewModel(
     private val _incomingOrderAlert = MutableStateFlow<Order?>(null)
     val incomingOrderAlert: StateFlow<Order?> = _incomingOrderAlert.asStateFlow()
 
+    private val visualSearchHelper by lazy { VisualProductSearchHelper() }
+    private val _visualSearchState = MutableStateFlow<VisualSearchUiState>(VisualSearchUiState.Idle)
+    val visualSearchState: StateFlow<VisualSearchUiState> = _visualSearchState.asStateFlow()
+    private var visualSearchJob: Job? = null
+
     private val seenNotificationIds = mutableSetOf<String>()
     private val inFlightCartKeys = mutableSetOf<String>()
     private val _shuffleSeed = MutableStateFlow(Random.nextLong())
@@ -128,6 +151,73 @@ class BigBazerViewModel(
 
     fun reshuffleProducts() {
         _shuffleSeed.value = Random.nextLong()
+    }
+
+    fun clearVisualSearch() {
+        visualSearchJob?.cancel()
+        _visualSearchState.value = VisualSearchUiState.Idle
+    }
+
+    fun analyzeVisualSearchPhoto(bitmap: android.graphics.Bitmap) {
+        visualSearchJob?.cancel()
+        visualSearchJob = viewModelScope.launch {
+            _visualSearchState.value = VisualSearchUiState.Analyzing(bitmap)
+            try {
+                val activeProducts = products.value
+                val activeCategories = categories.value
+                val aiResult = visualSearchHelper.searchProductByImage(
+                    bitmap = bitmap,
+                    products = activeProducts,
+                    categories = activeCategories
+                )
+                val (matched, related) = withContext(Dispatchers.Default) {
+                    val byId = activeProducts.associateBy { it.id }
+                    val directMatched = aiResult.matchedProductIds.mapNotNull { byId[it] }
+                    val directIds = directMatched.map { it.id }.toSet()
+
+                    val secondaryRelated = if (aiResult.status == VisualMatchStatus.NOT_IN_STORE) {
+                        emptyList()
+                    } else {
+                        val kws = aiResult.searchKeywords.map { it.lowercase() }.filter { it.length >= 3 }
+                        val catKw = aiResult.detectedCategory.lowercase()
+                        activeProducts.asSequence()
+                            .filter { it.id !in directIds && !it.isDeleted }
+                            .map { p ->
+                                val hay = "${p.nameEn} ${p.nameTe} ${p.categoryNameEn}".lowercase()
+                                val kwHits = kws.count { kw -> hay.contains(kw) }
+                                val catHit = if (catKw.isNotBlank() && p.categoryNameEn.lowercase().contains(catKw)) 2 else 0
+                                p to (kwHits * 3 + catHit)
+                            }
+                            .filter { it.second > 0 }
+                            .sortedByDescending { it.second }
+                            .take(10)
+                            .map { it.first }
+                            .toList()
+                    }
+                    directMatched to secondaryRelated
+                }
+                _visualSearchState.value = VisualSearchUiState.Result(
+                    previewBitmap = bitmap,
+                    analysis = aiResult,
+                    matchedProducts = matched,
+                    relatedProducts = related
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e("BigBazerVM", "Visual search timed out", e)
+                _visualSearchState.value = VisualSearchUiState.Error(
+                    previewBitmap = bitmap,
+                    message = "Visual search timed out. Please check internet connection and try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("BigBazerVM", "Visual product search failed", e)
+                _visualSearchState.value = VisualSearchUiState.Error(
+                    previewBitmap = bitmap,
+                    message = e.localizedMessage ?: "Visual search failed. Please try again."
+                )
+            }
+        }
     }
 
     val userProfile: StateFlow<UserProfile?> = storeRepo.observeUserProfile(currentUserId)
