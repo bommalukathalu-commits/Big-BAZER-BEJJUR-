@@ -9,8 +9,13 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +65,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +103,7 @@ import com.example.data.util.UpdateCheckResult
 import com.example.ui.auth.SignInScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.APP_SHARE_LINK
+import com.example.ui.components.AppLaunchAnimationOverlay
 import com.example.ui.components.LocalAppFirestore
 import com.example.ui.components.LocalAppImageLoader
 import com.example.ui.components.ShareQrDialog
@@ -210,7 +217,11 @@ fun BigBazerAppRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    if (showUpdateDialog && availableUpdate != null) {
+    var showLaunchAnimation by rememberSaveable { mutableStateOf(pendingOpenTarget.isNullOrBlank()) }
+    var splashProductsLoaded by remember { mutableStateOf(false) }
+    var splashProductCount by remember { mutableIntStateOf(0) }
+
+    if (showUpdateDialog && availableUpdate != null && !showLaunchAnimation) {
         val update = availableUpdate!!
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
@@ -249,33 +260,52 @@ fun BigBazerAppRoot(
         LocalAppImageLoader provides imageLoader,
         LocalAppFirestore provides db
     ) {
-        val user = currentUser
-        if (user == null) {
-            SignInScreen(
-                language = language,
-                onLanguageChange = { lang -> scope.launch { prefsManager.setLanguage(lang) } },
-                onAuthSuccess = {}
-            )
-        } else {
-            key(user.uid) {
-                AuthenticatedStoreApp(
-                    currentUserId = user.uid,
+        Box(modifier = Modifier.fillMaxSize()) {
+            val user = currentUser
+            if (user == null) {
+                SignInScreen(
                     language = language,
-                    themeMode = themeMode,
-                    availableUpdate = availableUpdate,
-                    pendingOpenTarget = pendingOpenTarget,
-                    onConsumeOpenTarget = onConsumeOpenTarget,
-                    onUpdateFound = { info, openDialog ->
-                        availableUpdate = info
-                        if (openDialog) showUpdateDialog = true
-                    },
                     onLanguageChange = { lang -> scope.launch { prefsManager.setLanguage(lang) } },
-                    onThemeChange = { mode -> scope.launch { prefsManager.setThemeMode(mode) } },
-                    onSignOut = {
-                        AdminOrderAlertHelper.setAdminDeviceEnabled(context, false)
-                        val cm = CredentialManager.create(context)
-                        signOutUser(cm, scope)
-                    }
+                    onAuthSuccess = {}
+                )
+            } else {
+                key(user.uid) {
+                    AuthenticatedStoreApp(
+                        currentUserId = user.uid,
+                        language = language,
+                        themeMode = themeMode,
+                        availableUpdate = availableUpdate,
+                        pendingOpenTarget = pendingOpenTarget,
+                        onConsumeOpenTarget = onConsumeOpenTarget,
+                        onCatalogStatusChange = { loaded, count ->
+                            splashProductsLoaded = loaded
+                            splashProductCount = count
+                        },
+                        onUpdateFound = { info, openDialog ->
+                            availableUpdate = info
+                            if (openDialog) showUpdateDialog = true
+                        },
+                        onLanguageChange = { lang -> scope.launch { prefsManager.setLanguage(lang) } },
+                        onThemeChange = { mode -> scope.launch { prefsManager.setThemeMode(mode) } },
+                        onSignOut = {
+                            AdminOrderAlertHelper.setAdminDeviceEnabled(context, false)
+                            val cm = CredentialManager.create(context)
+                            signOutUser(cm, scope)
+                        }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showLaunchAnimation,
+                exit = fadeOut(animationSpec = tween(550)) + scaleOut(targetScale = 1.04f, animationSpec = tween(550))
+            ) {
+                AppLaunchAnimationOverlay(
+                    language = language,
+                    productsLoaded = splashProductsLoaded,
+                    productCount = splashProductCount,
+                    durationMs = 10_000,
+                    onFinished = { showLaunchAnimation = false }
                 )
             }
         }
@@ -290,6 +320,7 @@ private fun AuthenticatedStoreApp(
     availableUpdate: AppUpdateInfo?,
     pendingOpenTarget: String? = null,
     onConsumeOpenTarget: () -> Unit = {},
+    onCatalogStatusChange: (Boolean, Int) -> Unit = { _, _ -> },
     onUpdateFound: (AppUpdateInfo?, Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (AppThemeMode) -> Unit,
@@ -325,7 +356,13 @@ private fun AuthenticatedStoreApp(
     val categories by vm.categories.collectAsStateWithLifecycle()
     val products by vm.products.collectAsStateWithLifecycle()
     val shuffledProducts by vm.shuffledProducts.collectAsStateWithLifecycle()
+    val isProductsLoading by vm.isProductsLoading.collectAsStateWithLifecycle()
+    val isHomeRefreshing by vm.isHomeRefreshing.collectAsStateWithLifecycle()
     val banners by vm.banners.collectAsStateWithLifecycle()
+
+    LaunchedEffect(isProductsLoading, products.size) {
+        onCatalogStatusChange(!isProductsLoading, products.size)
+    }
     val coupons by vm.coupons.collectAsStateWithLifecycle()
     val shopSettings by vm.shopSettings.collectAsStateWithLifecycle()
     val cartItems by vm.cartItems.collectAsStateWithLifecycle()
@@ -930,7 +967,10 @@ private fun AuthenticatedStoreApp(
                         onOpenOrders = { navigateToTab(MainTab.ORDERS) },
                         onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) },
                         onReshuffleProducts = vm::reshuffleProducts,
-                        onVisualSearchClick = ::openVisualSearch
+                        onVisualSearchClick = ::openVisualSearch,
+                        isProductsLoading = isProductsLoading,
+                        isRefreshing = isHomeRefreshing,
+                        onRefresh = vm::refreshHomeFeed
                     )
                     MainTab.CATALOG -> CatalogScreen(
                         language = language,
@@ -946,7 +986,8 @@ private fun AuthenticatedStoreApp(
                         onProductClick = { pid -> pushOverlay(OverlayRoute.ProductDetail(pid)) },
                         onToggleWishlist = vm::toggleWishlist,
                         onQuickAdd = { prod -> vm.addToCart(prod) },
-                        onVisualSearchClick = ::openVisualSearch
+                        onVisualSearchClick = ::openVisualSearch,
+                        isProductsLoading = isProductsLoading
                     )
                     MainTab.CART -> CartScreen(
                         language = language,

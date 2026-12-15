@@ -25,9 +25,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
@@ -72,6 +75,7 @@ class StoreRepository(private val db: FirebaseFirestore) {
         val user = auth.currentUser ?: throw IllegalStateException("Not signed in")
         val uid = user.uid
         val email = user.email.orEmpty()
+        val phone = user.phoneNumber.orEmpty()
         val userRef = db.collection("users").document(uid)
 
         try {
@@ -79,10 +83,17 @@ class StoreRepository(private val db: FirebaseFirestore) {
             if (cachedUser == null || !cachedUser.exists()) {
                 val snap = userRef.get().await()
                 if (!snap.exists()) {
+                    val fallbackName = when {
+                        !user.displayName.isNullOrBlank() -> user.displayName!!
+                        email.isNotBlank() -> email.substringBefore("@")
+                        phone.isNotBlank() -> "Customer ${phone.takeLast(4)}"
+                        else -> "Customer"
+                    }
                     val profile = UserProfile(
                         userId = uid,
-                        displayName = user.displayName ?: email.substringBefore("@").ifBlank { "Customer" },
+                        displayName = fallbackName,
                         email = email,
+                        phone = phone,
                         photoUrl = user.photoUrl?.toString().orEmpty()
                     )
                     userRef.set(profile.toCreateMap()).await()
@@ -246,6 +257,10 @@ class StoreRepository(private val db: FirebaseFirestore) {
                     }.getOrNull()
                 }.sortedBy { it.sortOrder }
             }
+            .onStart {
+                val cached = getCachedCategories()
+                if (cached.isNotEmpty()) emit(cached)
+            }
             .catch { error ->
                 handleIfActive(error, OperationType.LIST, "categories")
                 throw error
@@ -276,6 +291,10 @@ class StoreRepository(private val db: FirebaseFirestore) {
                         doc.toObject(Product::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     }.getOrNull()
                 }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .onStart {
+                val cached = getCachedActiveProducts()
+                if (cached.isNotEmpty()) emit(cached)
             }
             .catch { error ->
                 handleIfActive(error, OperationType.LIST, "products")
@@ -496,6 +515,10 @@ class StoreRepository(private val db: FirebaseFirestore) {
                     }.getOrNull()
                 }.sortedBy { it.sortOrder }
             }
+            .onStart {
+                val cached = getCachedBanners()
+                if (cached.isNotEmpty()) emit(cached)
+            }
             .catch { error ->
                 handleIfActive(error, OperationType.LIST, "banners")
                 throw error
@@ -541,6 +564,10 @@ class StoreRepository(private val db: FirebaseFirestore) {
                         doc.toObject(Coupon::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     }.getOrNull()
                 }
+            }
+            .onStart {
+                val cached = getCachedCoupons()
+                if (cached.isNotEmpty()) emit(cached)
             }
             .catch { error ->
                 handleIfActive(error, OperationType.LIST, "coupons")
@@ -648,6 +675,31 @@ class StoreRepository(private val db: FirebaseFirestore) {
             runCatching { doc.toObject(Product::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }.getOrNull()
         }.sortedByDescending { it.createdAt?.seconds ?: 0L }
     }.getOrDefault(emptyList())
+
+    /**
+     * Strictly read-only server sync triggered by Home pull-to-refresh.
+     * Refreshes local Firestore cache without altering or deleting any products.
+     */
+    suspend fun refreshCatalogFromServer(): Result<Int> = runCatching {
+        coroutineScope {
+            val productsDeferred = async {
+                db.collection("products").whereEqualTo("isDeleted", false).get(Source.SERVER).await()
+            }
+            val categoriesDeferred = async {
+                runCatching { db.collection("categories").get(Source.SERVER).await() }
+            }
+            val bannersDeferred = async {
+                runCatching { db.collection("banners").get(Source.SERVER).await() }
+            }
+            val couponsDeferred = async {
+                runCatching { db.collection("coupons").get(Source.SERVER).await() }
+            }
+            categoriesDeferred.await()
+            bannersDeferred.await()
+            couponsDeferred.await()
+            productsDeferred.await().size()
+        }
+    }
 
     suspend fun getCachedBanners(): List<Banner> = runCatching {
         db.collection("banners").get(Source.CACHE).await().documents.mapNotNull { doc ->

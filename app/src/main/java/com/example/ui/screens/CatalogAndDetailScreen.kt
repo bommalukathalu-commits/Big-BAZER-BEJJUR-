@@ -97,6 +97,7 @@ import com.example.data.util.AppLanguage
 import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ProductCard
+import com.example.ui.components.ProductCardShimmerPlaceholder
 import com.example.ui.components.ProductVideoPlayer
 import com.example.ui.components.ZoomableProductImageDialog
 import com.example.ui.i18n.getStrings
@@ -120,7 +121,8 @@ fun CatalogScreen(
     onProductClick: (String) -> Unit,
     onToggleWishlist: (Product) -> Unit,
     onQuickAdd: (Product) -> Unit,
-    onVisualSearchClick: () -> Unit = {}
+    onVisualSearchClick: () -> Unit = {},
+    isProductsLoading: Boolean = false
 ) {
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
@@ -331,7 +333,19 @@ fun CatalogScreen(
                 maxWidth >= 600.dp -> 3
                 else -> 2
             }
-            if (filtered.isEmpty()) {
+            if (filtered.isEmpty() && isProductsLoading && products.isEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 72.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(count = cols * 3, key = { idx -> "catalog_shimmer_$idx" }) {
+                        ProductCardShimmerPlaceholder()
+                    }
+                }
+            } else if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     contentAlignment = Alignment.Center

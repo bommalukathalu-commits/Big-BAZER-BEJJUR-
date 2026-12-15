@@ -150,7 +150,9 @@ fun AccountScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(userProfile?.email.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        if (!userProfile?.email.isNullOrBlank()) {
+                            Text(userProfile?.email.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        }
                         if (!userProfile?.phone.isNullOrBlank()) {
                             Text("📞 ${userProfile?.phone}", style = MaterialTheme.typography.bodySmall)
                         }

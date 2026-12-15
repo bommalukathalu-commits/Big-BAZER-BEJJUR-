@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -129,6 +130,12 @@ class BigBazerViewModel(
     private val inFlightCartKeys = mutableSetOf<String>()
     private val _shuffleSeed = MutableStateFlow(Random.nextLong())
 
+    private val _isProductsLoading = MutableStateFlow(true)
+    val isProductsLoading: StateFlow<Boolean> = _isProductsLoading.asStateFlow()
+
+    private val _isHomeRefreshing = MutableStateFlow(false)
+    val isHomeRefreshing: StateFlow<Boolean> = _isHomeRefreshing.asStateFlow()
+
     init {
         viewModelScope.launch {
             val adminResult = storeRepo.ensureUserSessionAndCheckAdmin()
@@ -151,6 +158,25 @@ class BigBazerViewModel(
 
     fun reshuffleProducts() {
         _shuffleSeed.value = Random.nextLong()
+    }
+
+    fun refreshHomeFeed() {
+        if (_isHomeRefreshing.value) return
+        viewModelScope.launch {
+            _isHomeRefreshing.value = true
+            val startedAt = System.currentTimeMillis()
+            reshuffleProducts()
+            storeRepo.refreshCatalogFromServer()
+                .onFailure { err ->
+                    if (err.isQuotaExceededError()) _isQuotaExceeded.value = true
+                    _statusMessage.value = err.unwrapFirestoreMessage("Could not refresh catalog — showing saved items")
+                }
+            val elapsed = System.currentTimeMillis() - startedAt
+            if (elapsed < 550L) {
+                delay(550L - elapsed)
+            }
+            _isHomeRefreshing.value = false
+        }
     }
 
     fun clearVisualSearch() {
@@ -226,18 +252,19 @@ class BigBazerViewModel(
 
     val categories: StateFlow<List<Category>> = storeRepo.observeCategories()
         .resilientStream("categories", emptyList()) { storeRepo.getCachedCategories() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val products: StateFlow<List<Product>> = storeRepo.observeActiveProducts()
         .resilientStream("products", emptyList()) { storeRepo.getCachedActiveProducts() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .onEach { _isProductsLoading.value = false }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val shuffledProducts: StateFlow<List<Product>> = combine(products, _shuffleSeed) { list, seed ->
         if (list.size <= 1) list
         else list.sortedBy { p -> mixSeed(seed, p.id) }
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private fun mixSeed(seed: Long, id: String): Long {
         var h = seed xor id.hashCode().toLong()
@@ -248,11 +275,11 @@ class BigBazerViewModel(
 
     val banners: StateFlow<List<Banner>> = storeRepo.observeBanners()
         .resilientStream("banners", emptyList()) { storeRepo.getCachedBanners() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val coupons: StateFlow<List<Coupon>> = storeRepo.observeCoupons()
         .resilientStream("coupons", emptyList()) { storeRepo.getCachedCoupons() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val shopSettings: StateFlow<ShopSettings> = storeRepo.observeShopSettings()
         .resilientStream("settings", ShopSettings()) { storeRepo.getCachedShopSettings() }

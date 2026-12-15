@@ -115,7 +115,12 @@ data class AppStrings(
     val videoBadge: String,
     val loadingVideo: String,
     val visualSearchTitle: String,
-    val cameraSearchDesc: String
+    val cameraSearchDesc: String,
+    val loadingProductsTitle: String,
+    val loadingProductsSubtitle: String,
+    val skipIntro: String,
+    val openingStoreReady: String,
+    val openingStoreSyncing: String
 )
 
 fun getStrings(lang: AppLanguage): AppStrings = if (lang == AppLanguage.TELUGU) TeluguStrings else EnglishStrings
@@ -233,7 +238,12 @@ private val EnglishStrings = AppStrings(
     videoBadge = "Video",
     loadingVideo = "Loading video...",
     visualSearchTitle = "Visual Search",
-    cameraSearchDesc = "Search by Photo (Camera & Gallery)"
+    cameraSearchDesc = "Search by Photo (Camera & Gallery)",
+    loadingProductsTitle = "Loading Bejjur Store Products...",
+    loadingProductsSubtitle = "Preparing fresh deals, toys, bangles & home essentials",
+    skipIntro = "Skip to Store",
+    openingStoreReady = "store items ready!",
+    openingStoreSyncing = "Preparing Bejjur store catalog..."
 )
 
 private val TeluguStrings = AppStrings(
@@ -349,5 +359,10 @@ private val TeluguStrings = AppStrings(
     videoBadge = "వీడియో",
     loadingVideo = "వీడియో లోడ్ అవుతోంది...",
     visualSearchTitle = "ఫోటోతో వెతకండి",
-    cameraSearchDesc = "కెమెరా & గ్యాలరీతో వస్తువు వెతకండి"
+    cameraSearchDesc = "కెమెరా & గ్యాలరీతో వస్తువు వెతకండి",
+    loadingProductsTitle = "వస్తువులు లోడ్ అవుతున్నాయి...",
+    loadingProductsSubtitle = "బొమ్మలు, గాజులు, గిఫ్ట్స్ & గృహోపకరణాలు సిద్ధం చేస్తున్నాము",
+    skipIntro = "స్టోర్‌లోకి వెళ్ళండి",
+    openingStoreReady = "వస్తువులు సిద్ధంగా ఉన్నాయి!",
+    openingStoreSyncing = "బెజ్జూర్ స్టోర్ వస్తువులు సిద్ధం అవుతున్నాయి..."
 )

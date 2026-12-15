@@ -55,6 +55,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +66,9 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -99,9 +103,11 @@ import com.example.data.util.AppUpdateInfo
 import com.example.ui.components.CategoryAvatarImage
 import com.example.ui.components.CloudProductImage
 import com.example.ui.components.ProductCard
+import com.example.ui.components.ProductCardShimmerPlaceholder
 import com.example.ui.components.categoryAccentColor
 import com.example.ui.i18n.getStrings
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     language: AppLanguage,
@@ -132,11 +138,15 @@ fun HomeScreen(
     onOpenOrders: () -> Unit = {},
     onOpenWishlist: () -> Unit = {},
     onReshuffleProducts: () -> Unit = {},
-    onVisualSearchClick: () -> Unit = {}
+    onVisualSearchClick: () -> Unit = {},
+    isProductsLoading: Boolean = false,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    val pullRefreshState = rememberPullToRefreshState()
     val showScrollToTop by remember { derivedStateOf { gridState.firstVisibleItemIndex >= 6 } }
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
@@ -158,6 +168,23 @@ fun HomeScreen(
         }
     }
 
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = isRefreshing,
+                containerColor = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("home_pull_to_refresh")
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val cols = when {
             maxWidth >= 900.dp -> 4
@@ -556,7 +583,41 @@ fun HomeScreen(
             }
         }
 
-        if (products.isEmpty()) {
+        if (products.isEmpty() && isProductsLoading) {
+            item(key = "home_loading_header", span = { GridItemSpan(maxLineSpan) }, contentType = "loading_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = strings.loadingProductsTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = strings.loadingProductsSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(
+                count = cols * 3,
+                key = { idx -> "home_shimmer_$idx" },
+                contentType = { "shimmer_card" }
+            ) { idx ->
+                val col = idx % cols
+                val padStart = if (col == 0) 16.dp else 6.dp
+                val padEnd = if (col == cols - 1) 16.dp else 6.dp
+                ProductCardShimmerPlaceholder(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = padStart, end = padEnd)
+                )
+            }
+        } else if (products.isEmpty()) {
             item(key = "home_empty_products", span = { GridItemSpan(maxLineSpan) }, contentType = "empty_state") {
                 Card(
                     modifier = Modifier
@@ -748,6 +809,7 @@ fun HomeScreen(
         ) {
             Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Back to top")
         }
+    }
     }
     }
 }
