@@ -304,7 +304,7 @@ fun BigBazerAppRoot(
                     language = language,
                     productsLoaded = splashProductsLoaded,
                     productCount = splashProductCount,
-                    durationMs = 10_000,
+                    durationMs = 5_000,
                     onFinished = { showLaunchAnimation = false }
                 )
             }
