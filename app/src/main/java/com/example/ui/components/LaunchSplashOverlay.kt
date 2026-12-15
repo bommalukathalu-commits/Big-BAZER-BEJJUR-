@@ -1,12 +1,12 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,7 +15,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,8 +40,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,26 +50,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,8 +83,10 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.util.AppLanguage
 import com.example.ui.i18n.getStrings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed class SplashCardVisual {
     data object TrendingFlame : SplashCardVisual()
@@ -110,29 +116,66 @@ fun AppLaunchAnimationOverlay(
 ) {
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
+    val context = LocalContext.current
     val density = LocalDensity.current
 
-    // Phase 1 (0..900ms): Center "B" stroke draws in & bounces like the Meesho "m" opening
-    // Phase 2 (900..1450ms): "B" shrinks & glides smoothly up to header, wordmark + "Discover More" + card appear
-    // Phase 3 (1450..5000ms): Cards slide horizontally one after another (side-to-side) until 5s finish
+    // Animation drivers — NEVER read `.value` in Composable scope; read ONLY inside draw/graphicsLayer lambdas
     val bDrawProgress = remember { Animatable(0f) }
     val bPopScale = remember { Animatable(0.84f) }
-    val headerMoveProgress = remember { Animatable(0f) } // 0f = center splash B, 1f = docked at top
+    val headerMoveProgress = remember { Animatable(0f) } // 0f = screen center, 1f = docked top
     val discoverAlpha = remember { Animatable(0f) }
-    val carouselProgress = remember { Animatable(0f) }
+
+    // Discrete card index (re-renders only 4 times total across 5 seconds)
+    var activeCardIndex by remember { mutableIntStateOf(0) }
+
+    // Pre-decode small downsampled category bitmaps off the main thread during initial B intro
+    var predecodedImages by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        val decoded = withContext(Dispatchers.IO) {
+            val ids = listOf(
+                R.drawable.img_cat_toys,
+                R.drawable.img_cat_gifts,
+                R.drawable.img_cat_bangles
+            )
+            buildMap {
+                ids.forEach { resId ->
+                    runCatching {
+                        val optsBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeResource(context.resources, resId, optsBounds)
+                        var sample = 1
+                        val targetPx = 280
+                        while (optsBounds.outWidth / (sample * 2) >= targetPx &&
+                            optsBounds.outHeight / (sample * 2) >= targetPx
+                        ) {
+                            sample *= 2
+                        }
+                        val decodeOpts = BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                        BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+                            ?.asImageBitmap()
+                            ?.let { put(resId, it) }
+                    }
+                }
+            }
+        }
+        predecodedImages = decoded
+    }
 
     LaunchedEffect(durationMs) {
         val totalMs = durationMs.coerceAtLeast(2_500)
-        val drawDuration = (totalMs * 0.13f).toInt().coerceIn(380, 680)
-        val holdCenterDelay = (totalMs * 0.18f).toLong().coerceIn(550L, 920L)
-        val dockDuration = (totalMs * 0.11f).toInt().coerceIn(360, 560)
-        val carouselDuration = (totalMs - holdCenterDelay - 260L).toInt().coerceAtLeast(1_500)
+        val drawDuration = (totalMs * 0.12f).toInt().coerceIn(360, 620)
+        val holdCenterDelay = (totalMs * 0.17f).toLong().coerceIn(500L, 860L)
+        val dockDuration = (totalMs * 0.10f).toInt().coerceIn(320, 480)
+        val carouselMs = (totalMs - holdCenterDelay - (dockDuration * 0.4f).toLong()).coerceAtLeast(1_600L)
+        val perCardMs = (carouselMs / splashSlideCards.size).coerceAtLeast(450L)
 
         bDrawProgress.snapTo(0f)
         bPopScale.snapTo(0.84f)
         headerMoveProgress.snapTo(0f)
         discoverAlpha.snapTo(0f)
-        carouselProgress.snapTo(0f)
+        activeCardIndex = 0
 
         launch {
             bDrawProgress.animateTo(
@@ -159,43 +202,38 @@ fun AppLaunchAnimationOverlay(
             )
         }
         launch {
-            delay((dockDuration * 0.35f).toLong())
+            delay((dockDuration * 0.30f).toLong())
             discoverAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
             )
         }
 
-        delay((dockDuration * 0.45f).toLong())
-        carouselProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = carouselDuration, easing = LinearEasing)
-        )
+        delay((dockDuration * 0.40f).toLong())
+        for (idx in 1 until splashSlideCards.size) {
+            delay(perCardMs)
+            activeCardIndex = idx
+        }
+        delay(perCardMs)
         onFinished()
     }
 
-    val activeCardIndex = remember(carouselProgress.value) {
-        ((carouselProgress.value * splashSlideCards.size).toInt())
-            .coerceIn(0, splashSlideCards.lastIndex)
-    }
+    val centerDropPx = remember(density) { with(density) { 148.dp.toPx() } }
 
-    val centerDropPx = with(density) { 148.dp.toPx() }
-    val dockT = headerMoveProgress.value
-    val logoScale = (1.82f - 0.82f * dockT) * bPopScale.value
-    val logoTranslationY = centerDropPx * (1f - dockT)
+    val backdropBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF630056),
+                Color(0xFF5A004D),
+                Color(0xFF4C0041)
+            )
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF630056),
-                        Color(0xFF5A004D),
-                        Color(0xFF4C0041)
-                    )
-                )
-            )
+            .background(backdropBrush)
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -211,23 +249,24 @@ fun AppLaunchAnimationOverlay(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Center Brand Lockup + "Discover More" + Horizontal Sequential Sliding Cards
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Animated rounded golden-orange "B" emblem (starts large in screen center, then docks above title)
+                // Animated rounded golden-orange "B" (GPU-only graphicsLayer + cached Canvas path)
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
-                            translationY = logoTranslationY
-                            scaleX = logoScale
-                            scaleY = logoScale
+                            val dockT = headerMoveProgress.value
+                            val s = (1.82f - 0.82f * dockT) * bPopScale.value
+                            translationY = centerDropPx * (1f - dockT)
+                            scaleX = s
+                            scaleY = s
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedRoundedBLogo(
-                        drawProgress = bDrawProgress.value,
+                        progressProvider = { bDrawProgress.value },
                         modifier = Modifier.size(64.dp)
                     )
                 }
@@ -241,25 +280,25 @@ fun AppLaunchAnimationOverlay(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.3.sp,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .alpha(discoverAlpha.value)
-                        .graphicsLayer {
-                            translationY = (1f - discoverAlpha.value) * 18f
-                        }
+                    modifier = Modifier.graphicsLayer {
+                        val a = discoverAlpha.value
+                        alpha = a
+                        translationY = (1f - a) * 18f
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(42.dp))
 
-                // Discover More + Horizontal Card Carousel revealed right after "B" docks
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .alpha(discoverAlpha.value)
                         .graphicsLayer {
-                            val s = 0.94f + 0.06f * discoverAlpha.value
+                            val a = discoverAlpha.value
+                            val s = 0.95f + 0.05f * a
+                            alpha = a
                             scaleX = s
                             scaleY = s
-                            translationY = (1f - discoverAlpha.value) * 32f
+                            translationY = (1f - a) * 28f
                         },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -286,18 +325,18 @@ fun AppLaunchAnimationOverlay(
                             transitionSpec = {
                                 (slideInHorizontally(
                                     animationSpec = tween(
-                                        durationMillis = 360,
+                                        durationMillis = 320,
                                         easing = FastOutSlowInEasing
                                     ),
                                     initialOffsetX = { fullWidth -> fullWidth }
-                                ) + fadeIn(tween(220))) togetherWith
+                                ) + fadeIn(tween(180))) togetherWith
                                     (slideOutHorizontally(
                                         animationSpec = tween(
-                                            durationMillis = 360,
+                                            durationMillis = 320,
                                             easing = FastOutSlowInEasing
                                         ),
                                         targetOffsetX = { fullWidth -> -fullWidth }
-                                    ) + fadeOut(tween(200)))
+                                    ) + fadeOut(tween(160)))
                             },
                             label = "discover_more_card_carousel"
                         ) { index ->
@@ -310,7 +349,8 @@ fun AppLaunchAnimationOverlay(
                             ) {
                                 DiscoverShowcaseCard(
                                     title = if (isTelugu) card.titleTe else card.titleEn,
-                                    visual = card.visual
+                                    visual = card.visual,
+                                    predecodedImages = predecodedImages
                                 )
                             }
                         }
@@ -324,15 +364,10 @@ fun AppLaunchAnimationOverlay(
                     ) {
                         splashSlideCards.indices.forEach { idx ->
                             val isSelected = idx == activeCardIndex
-                            val dotWidth by animateDpAsState(
-                                targetValue = if (isSelected) 20.dp else 7.dp,
-                                animationSpec = tween(240),
-                                label = "dot_width_$idx"
-                            )
                             Box(
                                 modifier = Modifier
                                     .height(7.dp)
-                                    .width(dotWidth)
+                                    .width(if (isSelected) 20.dp else 7.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isSelected) Color(0xFFFFA726)
@@ -344,12 +379,13 @@ fun AppLaunchAnimationOverlay(
                 }
             }
 
-            // Discreet bottom sync status + Skip pill (visible smoothly once Discover More reveals)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
-                    .alpha(0.35f + 0.65f * discoverAlpha.value),
+                    .graphicsLayer {
+                        alpha = 0.35f + 0.65f * discoverAlpha.value
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -374,12 +410,13 @@ fun AppLaunchAnimationOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = Color(0xFFFFB74D)
+                        Icon(
+                            imageVector = Icons.Default.ShoppingBag,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = strings.openingStoreSyncing,
                             style = MaterialTheme.typography.labelMedium,
@@ -423,84 +460,84 @@ fun AppLaunchAnimationOverlay(
 
 @Composable
 private fun AnimatedRoundedBLogo(
-    drawProgress: Float,
+    progressProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
-    val pathMeasure = remember { PathMeasure() }
-    val segmentPath = remember { Path() }
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val strokeWidth = w * 0.175f
-
-        // Smooth continuous rounded "B" inspired by the rounded double-arch emblem in the reference video
-        val fullPath = Path().apply {
-            // Vertical stem rising from bottom-left to top-left
-            moveTo(w * 0.24f, h * 0.85f)
-            lineTo(w * 0.24f, h * 0.15f)
-            // Top rounded bowl
-            lineTo(w * 0.50f, h * 0.15f)
-            cubicTo(
-                w * 0.78f, h * 0.15f,
-                w * 0.78f, h * 0.49f,
-                w * 0.50f, h * 0.49f
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val fullPath = Path().apply {
+                moveTo(w * 0.24f, h * 0.85f)
+                lineTo(w * 0.24f, h * 0.15f)
+                lineTo(w * 0.50f, h * 0.15f)
+                cubicTo(w * 0.78f, h * 0.15f, w * 0.78f, h * 0.49f, w * 0.50f, h * 0.49f)
+                lineTo(w * 0.26f, h * 0.49f)
+                lineTo(w * 0.53f, h * 0.49f)
+                cubicTo(w * 0.83f, h * 0.49f, w * 0.83f, h * 0.85f, w * 0.53f, h * 0.85f)
+                lineTo(w * 0.24f, h * 0.85f)
+            }
+            val pathMeasure = PathMeasure().apply { setPath(fullPath, forceClosed = false) }
+            val totalLength = pathMeasure.length
+            val segmentPath = Path()
+            val brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFB703), Color(0xFFFF9100)),
+                start = Offset.Zero,
+                end = Offset(w, h)
             )
-            lineTo(w * 0.26f, h * 0.49f)
-            // Bottom rounded bowl (slightly wider for balanced visual weight)
-            lineTo(w * 0.53f, h * 0.49f)
-            cubicTo(
-                w * 0.83f, h * 0.49f,
-                w * 0.83f, h * 0.85f,
-                w * 0.53f, h * 0.85f
+            val stroke = Stroke(
+                width = w * 0.175f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
             )
-            lineTo(w * 0.24f, h * 0.85f)
+
+            onDrawBehind {
+                val clamped = progressProvider().coerceIn(0f, 1f)
+                if (clamped >= 0.995f) {
+                    drawPath(path = fullPath, brush = brush, style = stroke)
+                } else if (clamped > 0.01f) {
+                    segmentPath.reset()
+                    pathMeasure.getSegment(
+                        startDistance = 0f,
+                        stopDistance = totalLength * clamped,
+                        destination = segmentPath,
+                        startWithMoveTo = true
+                    )
+                    drawPath(path = segmentPath, brush = brush, style = stroke)
+                }
+            }
         }
-
-        val brush = Brush.linearGradient(
-            colors = listOf(Color(0xFFFFB703), Color(0xFFFF9100)),
-            start = Offset(0f, 0f),
-            end = Offset(w, h)
-        )
-        val stroke = Stroke(
-            width = strokeWidth,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-
-        val clamped = drawProgress.coerceIn(0f, 1f)
-        if (clamped >= 0.995f) {
-            drawPath(path = fullPath, brush = brush, style = stroke)
-        } else if (clamped > 0.01f) {
-            pathMeasure.setPath(fullPath, forceClosed = false)
-            segmentPath.reset()
-            pathMeasure.getSegment(
-                startDistance = 0f,
-                stopDistance = pathMeasure.length * clamped,
-                destination = segmentPath,
-                startWithMoveTo = true
-            )
-            drawPath(path = segmentPath, brush = brush, style = stroke)
-        }
-    }
+    )
 }
 
 @Composable
 private fun DiscoverShowcaseCard(
     title: String,
-    visual: SplashCardVisual
+    visual: SplashCardVisual,
+    predecodedImages: Map<Int, ImageBitmap>
 ) {
+    val cardGradient = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFFFFFFF),
+                Color(0xFFF6F8FE),
+                Color(0xFFE7ECF8)
+            )
+        )
+    }
+
     Box(
         modifier = Modifier
             .width(204.dp)
             .height(234.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
+        // Avoid shadowElevation on sliding cards so RenderNode translates cleanly at 60/120fps
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = Color.Transparent,
-            shadowElevation = 16.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.90f)),
             modifier = Modifier
                 .width(204.dp)
                 .height(198.dp)
@@ -508,15 +545,7 @@ private fun DiscoverShowcaseCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFFFFFFFF),
-                                Color(0xFFF6F8FE),
-                                Color(0xFFEAEFF9)
-                            )
-                        )
-                    ),
+                    .background(cardGradient),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Text(
@@ -540,28 +569,36 @@ private fun DiscoverShowcaseCard(
         ) {
             when (visual) {
                 SplashCardVisual.TrendingFlame -> {
-                    GlossyFlameIllustration(
-                        modifier = Modifier.size(124.dp)
-                    )
+                    GlossyFlameIllustration(modifier = Modifier.size(124.dp))
                 }
 
                 is SplashCardVisual.CategoryPhoto -> {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 10.dp,
-                        modifier = Modifier.size(116.dp)
+                    val bitmap = predecodedImages[visual.imageRes]
+                    Box(
+                        modifier = Modifier
+                            .size(116.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(5.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, Color(0xFFFFA726), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = visual.imageRes),
-                            contentDescription = title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(5.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, Color(0xFFFFA726), CircleShape)
-                        )
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.ShoppingBag,
+                                contentDescription = title,
+                                tint = Color(0xFFFF9100),
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -571,67 +608,67 @@ private fun DiscoverShowcaseCard(
 
 @Composable
 private fun GlossyFlameIllustration(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
 
-        val outerFlame = Path().apply {
-            moveTo(w * 0.48f, h * 0.04f)
-            cubicTo(w * 0.64f, h * 0.22f, w * 0.87f, h * 0.42f, w * 0.85f, h * 0.68f)
-            cubicTo(w * 0.83f, h * 0.88f, w * 0.67f, h * 0.96f, w * 0.50f, h * 0.96f)
-            cubicTo(w * 0.28f, h * 0.96f, w * 0.14f, h * 0.82f, w * 0.15f, h * 0.62f)
-            cubicTo(w * 0.16f, h * 0.45f, w * 0.27f, h * 0.34f, w * 0.32f, h * 0.25f)
-            cubicTo(w * 0.33f, h * 0.34f, w * 0.37f, h * 0.39f, w * 0.40f, h * 0.35f)
-            cubicTo(w * 0.44f, h * 0.25f, w * 0.43f, h * 0.13f, w * 0.48f, h * 0.04f)
-            close()
-        }
-        drawPath(
-            path = outerFlame,
-            brush = Brush.verticalGradient(
+            val outerFlame = Path().apply {
+                moveTo(w * 0.48f, h * 0.04f)
+                cubicTo(w * 0.64f, h * 0.22f, w * 0.87f, h * 0.42f, w * 0.85f, h * 0.68f)
+                cubicTo(w * 0.83f, h * 0.88f, w * 0.67f, h * 0.96f, w * 0.50f, h * 0.96f)
+                cubicTo(w * 0.28f, h * 0.96f, w * 0.14f, h * 0.82f, w * 0.15f, h * 0.62f)
+                cubicTo(w * 0.16f, h * 0.45f, w * 0.27f, h * 0.34f, w * 0.32f, h * 0.25f)
+                cubicTo(w * 0.33f, h * 0.34f, w * 0.37f, h * 0.39f, w * 0.40f, h * 0.35f)
+                cubicTo(w * 0.44f, h * 0.25f, w * 0.43f, h * 0.13f, w * 0.48f, h * 0.04f)
+                close()
+            }
+            val outerBrush = Brush.verticalGradient(
                 colors = listOf(Color(0xFFFF3D00), Color(0xFFFF6D00), Color(0xFFE62100)),
                 startY = 0f,
                 endY = h
             )
-        )
 
-        val midFlame = Path().apply {
-            moveTo(w * 0.52f, h * 0.26f)
-            cubicTo(w * 0.68f, h * 0.42f, w * 0.78f, h * 0.56f, w * 0.76f, h * 0.73f)
-            cubicTo(w * 0.74f, h * 0.89f, w * 0.62f, h * 0.95f, w * 0.50f, h * 0.95f)
-            cubicTo(w * 0.34f, h * 0.95f, w * 0.24f, h * 0.83f, w * 0.26f, h * 0.67f)
-            cubicTo(w * 0.27f, h * 0.54f, w * 0.38f, h * 0.45f, w * 0.52f, h * 0.26f)
-            close()
-        }
-        drawPath(
-            path = midFlame,
-            brush = Brush.verticalGradient(
+            val midFlame = Path().apply {
+                moveTo(w * 0.52f, h * 0.26f)
+                cubicTo(w * 0.68f, h * 0.42f, w * 0.78f, h * 0.56f, w * 0.76f, h * 0.73f)
+                cubicTo(w * 0.74f, h * 0.89f, w * 0.62f, h * 0.95f, w * 0.50f, h * 0.95f)
+                cubicTo(w * 0.34f, h * 0.95f, w * 0.24f, h * 0.83f, w * 0.26f, h * 0.67f)
+                cubicTo(w * 0.27f, h * 0.54f, w * 0.38f, h * 0.45f, w * 0.52f, h * 0.26f)
+                close()
+            }
+            val midBrush = Brush.verticalGradient(
                 colors = listOf(Color(0xFFFF9100), Color(0xFFFF5722)),
                 startY = h * 0.25f,
                 endY = h * 0.95f
             )
-        )
 
-        val innerCore = Path().apply {
-            moveTo(w * 0.53f, h * 0.45f)
-            cubicTo(w * 0.64f, h * 0.58f, w * 0.70f, h * 0.69f, w * 0.67f, h * 0.82f)
-            cubicTo(w * 0.64f, h * 0.91f, w * 0.56f, h * 0.94f, w * 0.49f, h * 0.94f)
-            cubicTo(w * 0.39f, h * 0.94f, w * 0.33f, h * 0.85f, w * 0.35f, h * 0.73f)
-            cubicTo(w * 0.37f, h * 0.62f, w * 0.45f, h * 0.56f, w * 0.53f, h * 0.45f)
-            close()
-        }
-        drawPath(
-            path = innerCore,
-            brush = Brush.verticalGradient(
+            val innerCore = Path().apply {
+                moveTo(w * 0.53f, h * 0.45f)
+                cubicTo(w * 0.64f, h * 0.58f, w * 0.70f, h * 0.69f, w * 0.67f, h * 0.82f)
+                cubicTo(w * 0.64f, h * 0.91f, w * 0.56f, h * 0.94f, w * 0.49f, h * 0.94f)
+                cubicTo(w * 0.39f, h * 0.94f, w * 0.33f, h * 0.85f, w * 0.35f, h * 0.73f)
+                cubicTo(w * 0.37f, h * 0.62f, w * 0.45f, h * 0.56f, w * 0.53f, h * 0.45f)
+                close()
+            }
+            val innerBrush = Brush.verticalGradient(
                 colors = listOf(Color(0xFFFFEE58), Color(0xFFFFC107)),
                 startY = h * 0.45f,
                 endY = h * 0.94f
             )
-        )
+            val highlightCenter = Offset(w * 0.31f, h * 0.58f)
+            val highlightRadius = w * 0.055f
 
-        drawCircle(
-            color = Color.White.copy(alpha = 0.24f),
-            radius = w * 0.055f,
-            center = Offset(w * 0.31f, h * 0.58f)
-        )
-    }
+            onDrawBehind {
+                drawPath(path = outerFlame, brush = outerBrush)
+                drawPath(path = midFlame, brush = midBrush)
+                drawPath(path = innerCore, brush = innerBrush)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.24f),
+                    radius = highlightRadius,
+                    center = highlightCenter
+                )
+            }
+        }
+    )
 }

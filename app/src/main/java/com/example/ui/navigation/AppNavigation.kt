@@ -274,6 +274,7 @@ fun BigBazerAppRoot(
                         currentUserId = user.uid,
                         language = language,
                         themeMode = themeMode,
+                        deferHeavyUi = showLaunchAnimation,
                         availableUpdate = availableUpdate,
                         pendingOpenTarget = pendingOpenTarget,
                         onConsumeOpenTarget = onConsumeOpenTarget,
@@ -298,7 +299,7 @@ fun BigBazerAppRoot(
 
             AnimatedVisibility(
                 visible = showLaunchAnimation,
-                exit = fadeOut(animationSpec = tween(550)) + scaleOut(targetScale = 1.04f, animationSpec = tween(550))
+                exit = fadeOut(animationSpec = tween(260))
             ) {
                 AppLaunchAnimationOverlay(
                     language = language,
@@ -317,6 +318,7 @@ private fun AuthenticatedStoreApp(
     currentUserId: String,
     language: AppLanguage,
     themeMode: AppThemeMode,
+    deferHeavyUi: Boolean = false,
     availableUpdate: AppUpdateInfo?,
     pendingOpenTarget: String? = null,
     onConsumeOpenTarget: () -> Unit = {},
@@ -716,6 +718,11 @@ private fun AuthenticatedStoreApp(
             return
         }
         OverlayRoute.None -> Unit
+    }
+
+    if (deferHeavyUi) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
     }
 
     val cartBadgeCount = cartItems.sumOf { it.quantity }.toInt()
