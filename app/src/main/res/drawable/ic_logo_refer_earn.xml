@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Emerald circular emblem -->
+    <path
+        android:fillColor="#059669"
+        android:pathData="M24,3a21,21 0 1,1 0,42a21,21 0 1,1 0,-42z" />
+    <!-- Soft inner accent ring -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M24,6a18,18 0 1,1 0,36a18,18 0 1,1 0,-36z" />
+    <!-- Golden gift box base -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M13,22 L35,22 L35,35 C35,36.6 33.6,38 32,38 L16,38 C14.4,38 13,36.6 13,35 Z" />
+    <!-- Gift box lid -->
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M11.5,17.5 C11.5,16.4 12.4,15.5 13.5,15.5 L34.5,15.5 C35.6,15.5 36.5,16.4 36.5,17.5 L36.5,21.5 L11.5,21.5 Z" />
+    <!-- Vertical festive ribbon -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M22,15.5 L26,15.5 L26,38 L22,38 Z" />
+    <!-- Bow loops -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M24,15.5 C21,15.5 17,13.8 17,11.2 C17,9.5 18.8,8.5 20.5,9.5 C22.2,10.5 23.3,13 24,15.5 Z" />
+    <path
+        android:fillColor="#DC2626"
+        android:pathData="M24,15.5 C27,15.5 31,13.8 31,11.2 C31,9.5 29.2,8.5 27.5,9.5 C25.8,10.5 24.7,13 24,15.5 Z" />
+    <!-- Golden coin sparkle badge on top-right -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,10.5a5.5,5.5 0 1,1 0,11a5.5,5.5 0 1,1 0,-11z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M35.5,11.8a4.2,4.2 0 1,1 0,8.4a4.2,4.2 0 1,1 0,-8.4z" />
+    <!-- White '+' / earn spark inside badge -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M35.5,13.8 L35.5,18.2 M33.3,16 L37.7,16" />
+</vector>

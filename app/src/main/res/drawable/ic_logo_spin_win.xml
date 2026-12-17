@@ -1,0 +1,55 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Outer golden wheel rim -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M24,4a21,21 0 1,1 0,42a21,21 0 1,1 0,-42z" />
+    <!-- 6 colorful pie segments around center (24,25), radius 18.5 -->
+    <!-- Slice 0: Emerald Green (top-right: -90 to -30 deg) -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M24,25 L24,6.5 A18.5,18.5 0 0,1 40.02,15.75 Z" />
+    <!-- Slice 1: Royal Blue (-30 to +30 deg) -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M24,25 L40.02,15.75 A18.5,18.5 0 0,1 40.02,34.25 Z" />
+    <!-- Slice 2: Violet (+30 to +90 deg) -->
+    <path
+        android:fillColor="#8B5CF6"
+        android:pathData="M24,25 L40.02,34.25 A18.5,18.5 0 0,1 24,43.5 Z" />
+    <!-- Slice 3: Amber Gold (+90 to +150 deg) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M24,25 L24,43.5 A18.5,18.5 0 0,1 7.98,34.25 Z" />
+    <!-- Slice 4: Crimson Red (+150 to +210 deg) -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M24,25 L7.98,34.25 A18.5,18.5 0 0,1 7.98,15.75 Z" />
+    <!-- Slice 5: Hot Pink (+210 to +270 deg) -->
+    <path
+        android:fillColor="#EC4899"
+        android:pathData="M24,25 L7.98,15.75 A18.5,18.5 0 0,1 24,6.5 Z" />
+    <!-- Crisp white spokes -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M24,6.5 L24,43.5 M7.98,15.75 L40.02,34.25 M40.02,15.75 L7.98,34.25" />
+    <!-- Center hub -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="1.8"
+        android:pathData="M24,19.5a5.5,5.5 0 1,1 0,11a5.5,5.5 0 1,1 0,-11z" />
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M24,22.2 L24.85,24.1 L26.9,24.3 L25.35,25.65 L25.8,27.65 L24,26.6 L22.2,27.65 L22.65,25.65 L21.1,24.3 L23.15,24.1 Z" />
+    <!-- Top pointer triangle -->
+    <path
+        android:fillColor="#DC2626"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M24,10 L19.5,2 L28.5,2 Z" />
+</vector>

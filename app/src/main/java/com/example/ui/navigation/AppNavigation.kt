@@ -786,6 +786,7 @@ private fun AuthenticatedStoreApp(
                 wallet = wallet,
                 transactions = walletTransactions,
                 pendingSpinsCount = pendingSpinsCount,
+                showSpinOption = pendingSpinsCount > 0 || userSpinGrants.isNotEmpty(),
                 onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
                 onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
                 onBack = ::popOverlay
@@ -1052,6 +1053,7 @@ private fun AuthenticatedStoreApp(
                         onVisualSearchClick = ::openVisualSearch,
                         walletBalance = wallet.balance,
                         pendingSpinsCount = pendingSpinsCount,
+                        showSpinOption = rewardSettings.spinEnabled && pendingSpinsCount > 0,
                         onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
                         onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
                         onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
@@ -1139,6 +1141,7 @@ private fun AuthenticatedStoreApp(
                         onShareApp = openAppShareDialog,
                         walletBalance = wallet.balance,
                         pendingSpinsCount = pendingSpinsCount,
+                        showSpinOption = pendingSpinsCount > 0 || userSpinGrants.isNotEmpty(),
                         myReferralCode = myReferralCode,
                         onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
                         onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },

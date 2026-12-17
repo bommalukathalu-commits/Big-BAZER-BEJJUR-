@@ -12,6 +12,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,10 +82,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.CustomerWallet
 import com.example.data.model.ReferralRecord
 import com.example.data.model.RewardSettings
@@ -200,19 +203,11 @@ fun SpinAndWinScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_logo_spin_win),
+                            contentDescription = strings.spinAndWin,
                             modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Casino,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -625,11 +620,10 @@ fun ReferAndEarnScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.GroupAdd,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp)
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_logo_refer_earn),
+                                contentDescription = strings.referAndEarn,
+                                modifier = Modifier.size(40.dp)
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
@@ -882,6 +876,7 @@ fun WalletScreen(
     wallet: CustomerWallet,
     transactions: List<WalletTransaction>,
     pendingSpinsCount: Int,
+    showSpinOption: Boolean = false,
     onOpenSpinAndWin: () -> Unit,
     onOpenReferAndEarn: () -> Unit,
     onBack: () -> Unit
@@ -977,21 +972,27 @@ fun WalletScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = onOpenSpinAndWin,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("wallet_open_spin_btn")
-                    ) {
-                        Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (pendingSpinsCount > 0) "${strings.spinAndWin} ($pendingSpinsCount)"
-                            else strings.spinAndWin,
-                            maxLines = 1
-                        )
+                    if (showSpinOption) {
+                        Button(
+                            onClick = onOpenSpinAndWin,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("wallet_open_spin_btn")
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_logo_spin_win),
+                                contentDescription = strings.spinAndWin,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (pendingSpinsCount > 0) "${strings.spinAndWin} ($pendingSpinsCount)"
+                                else strings.spinAndWin,
+                                maxLines = 1
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = onOpenReferAndEarn,
@@ -1001,7 +1002,11 @@ fun WalletScreen(
                             .height(48.dp)
                             .testTag("wallet_open_refer_btn")
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_logo_refer_earn),
+                            contentDescription = strings.referAndEarn,
+                            modifier = Modifier.size(22.dp)
+                        )
                         Spacer(Modifier.width(6.dp))
                         Text(strings.referAndEarn, maxLines = 1)
                     }

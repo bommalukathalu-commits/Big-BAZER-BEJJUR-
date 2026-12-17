@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,8 +62,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.AppNotification
 import com.example.data.model.CustomerAddress
 import com.example.data.model.ShopSettings
@@ -103,6 +106,7 @@ fun AccountScreen(
     onShareApp: () -> Unit,
     walletBalance: Double = 0.0,
     pendingSpinsCount: Int = 0,
+    showSpinOption: Boolean = false,
     myReferralCode: String = "",
     onOpenWallet: () -> Unit = {},
     onOpenSpinAndWin: () -> Unit = {},
@@ -317,14 +321,30 @@ fun AccountScreen(
 
         // Feature Menu Items
         item {
-            AccountMenuRow(
-                icon = Icons.Default.Casino,
-                title = if (pendingSpinsCount > 0) "${strings.spinAndWin} ($pendingSpinsCount)" else strings.spinAndWin,
-                subtitle = strings.spinAndWinSubtitle,
-                onClick = onOpenSpinAndWin
-            )
+            if (showSpinOption) {
+                AccountMenuRow(
+                    icon = Icons.Default.Casino,
+                    leadingContent = {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_logo_spin_win),
+                            contentDescription = strings.spinAndWin,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    },
+                    title = if (pendingSpinsCount > 0) "${strings.spinAndWin} ($pendingSpinsCount)" else strings.spinAndWin,
+                    subtitle = strings.spinAndWinSubtitle,
+                    onClick = onOpenSpinAndWin
+                )
+            }
             AccountMenuRow(
                 icon = Icons.Default.GroupAdd,
+                leadingContent = {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_logo_refer_earn),
+                        contentDescription = strings.referAndEarn,
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
                 title = strings.referAndEarn,
                 subtitle = if (myReferralCode.isNotBlank()) "${strings.myReferralCode}: $myReferralCode" else strings.referAndEarnSubtitle,
                 onClick = onOpenReferAndEarn
@@ -639,6 +659,7 @@ private fun AccountMenuRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    leadingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -652,7 +673,11 @@ private fun AccountMenuRow(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            if (leadingContent != null) {
+                leadingContent()
+            } else {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
