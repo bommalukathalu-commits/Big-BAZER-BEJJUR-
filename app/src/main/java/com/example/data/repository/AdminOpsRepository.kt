@@ -247,6 +247,14 @@ class AdminOpsRepository(private val db: FirebaseFirestore) {
                 )
             ).await()
 
+            if (newStatus == "DELIVERED") {
+                val updatedOrder = order.copy(
+                    orderStatus = newStatus,
+                    paymentStatus = newPaymentStatus
+                )
+                RewardsRepository(db).reconcileSingleDeliveredOrder(updatedOrder)
+            }
+
             logAudit("UPDATE_ORDER_STATUS", "orders", order.id, "$newStatus / $newPaymentStatus")
         } catch (e: CancellationException) {
             throw e

@@ -16,6 +16,7 @@ data class UserProfile(
     val photoUrl: String = "",
     val preferredLanguage: String = "en",
     val role: String = "customer",
+    val referralCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -306,6 +307,7 @@ data class Order(
     val subtotal: Double = 0.0,
     val discountAmount: Double = 0.0,
     val couponCode: String = "",
+    val walletUsedAmount: Double = 0.0,
     val deliveryCharge: Double = 0.0,
     val totalAmount: Double = 0.0,
     val paymentMethod: String = "COD",
@@ -499,3 +501,138 @@ data class ShopSettings(
     val backupRetentionDays: Long = 30L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@IgnoreExtraProperties
+data class SpinSegmentConfig(
+    val segmentId: String = "",
+    val labelEn: String = "",
+    val labelTe: String = "",
+    val rewardAmount: Double = 0.0,
+    val probabilityWeight: Long = 10L,
+    val active: Boolean = true,
+    val colorHex: String = "#FF6D00"
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "segmentId" to segmentId,
+        "labelEn" to labelEn,
+        "labelTe" to labelTe.ifBlank { labelEn },
+        "rewardAmount" to rewardAmount.coerceIn(0.0, 100.0),
+        "probabilityWeight" to probabilityWeight.coerceIn(0L, 1000L),
+        "active" to active,
+        "colorHex" to colorHex
+    )
+
+    companion object {
+        fun defaults(): List<SpinSegmentConfig> = listOf(
+            SpinSegmentConfig("seg_5", "₹5 Reward", "₹5 రివార్డ్", 5.0, 30L, true, "#10B981"),
+            SpinSegmentConfig("seg_10", "₹10 Reward", "₹10 రివార్డ్", 10.0, 25L, true, "#3B82F6"),
+            SpinSegmentConfig("seg_20", "₹20 Reward", "₹20 రివార్డ్", 20.0, 15L, true, "#8B5CF6"),
+            SpinSegmentConfig("seg_30", "₹30 Reward", "₹30 రివార్డ్", 30.0, 8L, true, "#F59E0B"),
+            SpinSegmentConfig("seg_50", "₹50 Reward", "₹50 రివార్డ్", 50.0, 2L, true, "#EF4444"),
+            SpinSegmentConfig("seg_0", "Try Again Next Time", "మళ్ళీ ప్రయత్నించండి", 0.0, 20L, true, "#64748B")
+        )
+    }
+}
+
+@IgnoreExtraProperties
+data class RewardSettings(
+    @DocumentId val id: String = "rewards",
+    val settingType: String = "rewards",
+    val spinEnabled: Boolean = true,
+    val referralEnabled: Boolean = true,
+    val referrerRewardAmount: Double = 20.0,
+    val refereeRewardAmount: Double = 20.0,
+    val minOrderAmountForSpin: Double = 0.0,
+    val minOrderAmountForReferral: Double = 0.0,
+    val spinSegments: List<SpinSegmentConfig> = SpinSegmentConfig.defaults(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "settingType" to "rewards",
+        "spinEnabled" to spinEnabled,
+        "referralEnabled" to referralEnabled,
+        "referrerRewardAmount" to referrerRewardAmount.coerceIn(0.0, 50.0),
+        "refereeRewardAmount" to refereeRewardAmount.coerceIn(0.0, 50.0),
+        "minOrderAmountForSpin" to minOrderAmountForSpin.coerceAtLeast(0.0),
+        "minOrderAmountForReferral" to minOrderAmountForReferral.coerceAtLeast(0.0),
+        "spinSegments" to spinSegments.take(12).map { it.toMap() },
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@IgnoreExtraProperties
+data class CustomerWallet(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val balance: Double = 0.0,
+    val spinRewardsTotal: Double = 0.0,
+    val referralRewardsTotal: Double = 0.0,
+    val totalCredited: Double = 0.0,
+    val totalDebited: Double = 0.0,
+    val lastTransactionId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class WalletTransaction(
+    @DocumentId val id: String = "",
+    val transactionId: String = "",
+    val userId: String = "",
+    val type: String = "SPIN_REWARD", // SPIN_REWARD, REFERRAL_BONUS, ORDER_DEBIT, ADMIN_CREDIT, ADMIN_DEBIT
+    val direction: String = "CREDIT",   // CREDIT, DEBIT
+    val amount: Double = 0.0,
+    val balanceAfter: Double = 0.0,
+    val referenceId: String = "",
+    val descriptionEn: String = "",
+    val descriptionTe: String = "",
+    val performedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class SpinGrant(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val orderId: String = "",
+    val orderNumber: String = "",
+    val orderAmount: Double = 0.0,
+    val status: String = "PENDING", // PENDING, SPUN
+    val rewardAmount: Double = 0.0,
+    val rewardLabel: String = "",
+    val segmentId: String = "",
+    val transactionId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val spunAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class ReferralCodeIndex(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val userId: String = "",
+    val ownerName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class ReferralRecord(
+    @DocumentId val id: String = "",
+    val referrerUserId: String = "",
+    val referrerName: String = "",
+    val referrerCode: String = "",
+    val refereeUserId: String = "",
+    val refereeName: String = "",
+    val refereeEmail: String = "",
+    val status: String = "PENDING", // PENDING, COMPLETED, REJECTED
+    val qualifyingOrderId: String = "",
+    val qualifyingOrderNumber: String = "",
+    val referrerRewardAmount: Double = 0.0,
+    val refereeRewardAmount: Double = 0.0,
+    val rewardCredited: Boolean = false,
+    val referrerTxnId: String = "",
+    val refereeTxnId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val completedAt: Timestamp? = null
+)
+

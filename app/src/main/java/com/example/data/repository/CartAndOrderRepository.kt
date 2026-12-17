@@ -218,6 +218,7 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
         appliedCoupon: Coupon?,
         subtotal: Double,
         discountAmount: Double,
+        walletUsedAmount: Double = 0.0,
         deliveryCharge: Double,
         totalAmount: Double,
         initialPaymentStatus: String = "PENDING",
@@ -226,6 +227,7 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         val userEmail = auth.currentUser?.email.orEmpty()
         require(items.isNotEmpty()) { "Cart is empty" }
+        require(walletUsedAmount >= 0.0) { "Invalid wallet amount" }
 
         val orderId = "ord_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val orderNumber = "BBB-${(100000..999999).random()}"
@@ -246,140 +248,194 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
             )
         }
 
-        val batch = db.batch()
-        batch.set(
-            orderRef,
-            mapOf(
-                "orderNumber" to orderNumber,
-                "userId" to uid,
-                "customerName" to address.fullName,
-                "customerPhone" to address.phone,
-                "customerEmail" to userEmail,
-                "addressLine" to address.houseStreet,
-                "village" to address.village,
-                "mandal" to address.mandal,
-                "district" to address.district,
-                "pinCode" to address.pinCode,
-                "itemsSummary" to summaryMaps,
-                "subtotal" to subtotal,
-                "discountAmount" to discountAmount,
-                "couponCode" to (appliedCoupon?.code.orEmpty()),
-                "deliveryCharge" to deliveryCharge,
-                "totalAmount" to totalAmount,
-                "paymentMethod" to paymentMethod,
-                "paymentStatus" to initialPaymentStatus,
-                "orderStatus" to "NEW",
-                "trackingNote" to "Order placed at BIG BAZER BEJJUR",
-                "upiTransactionRef" to transactionRef,
-                "whatsappSent" to false,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+        val orderMap = mapOf(
+            "orderNumber" to orderNumber,
+            "userId" to uid,
+            "customerName" to address.fullName,
+            "customerPhone" to address.phone,
+            "customerEmail" to userEmail,
+            "addressLine" to address.houseStreet,
+            "village" to address.village,
+            "mandal" to address.mandal,
+            "district" to address.district,
+            "pinCode" to address.pinCode,
+            "itemsSummary" to summaryMaps,
+            "subtotal" to subtotal,
+            "discountAmount" to discountAmount,
+            "couponCode" to (appliedCoupon?.code.orEmpty()),
+            "walletUsedAmount" to walletUsedAmount,
+            "deliveryCharge" to deliveryCharge,
+            "totalAmount" to totalAmount,
+            "paymentMethod" to paymentMethod,
+            "paymentStatus" to initialPaymentStatus,
+            "orderStatus" to "NEW",
+            "trackingNote" to "Order placed at BIG BAZER BEJJUR",
+            "upiTransactionRef" to transactionRef,
+            "whatsappSent" to false,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
         )
-
-        items.forEachIndexed { idx, item ->
-            val itemRef = orderRef.collection("orderItems").document("item_$idx")
-            batch.set(
-                itemRef,
-                mapOf(
-                    "orderId" to orderId,
-                    "userId" to uid,
-                    "productId" to item.productId,
-                    "productName" to item.productNameEn,
-                    "imageUrl" to item.imageUrl,
-                    "unitPrice" to item.sellingPrice,
-                    "quantity" to item.quantity,
-                    "lineTotal" to item.lineTotal(),
-                    "selectedColor" to item.selectedColor,
-                    "selectedSize" to item.selectedSize,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-
-            // Decrement stock if product exists and has sufficient stock
-            val prod = productsById[item.productId]
-            if (prod != null && prod.stock >= item.quantity) {
-                val prodRef = db.collection("products").document(item.productId)
-                batch.update(
-                    prodRef,
-                    mapOf(
-                        "stock" to (prod.stock - item.quantity),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-
-            val cartRef = db.collection("users").document(uid).collection("cart").document(item.id)
-            batch.delete(cartRef)
-        }
-
         val payStatus = when (initialPaymentStatus) {
             "PAID" -> "SUCCESS"
             "FAILED" -> "FAILED"
             else -> "PENDING"
         }
-        batch.set(
-            db.collection("payments").document(paymentId),
-            mapOf(
-                "orderId" to orderId,
-                "userId" to uid,
-                "amount" to totalAmount,
-                "method" to paymentMethod,
-                "status" to payStatus,
-                "transactionRef" to transactionRef,
-                "gatewayOrderId" to orderNumber,
-                "failureReason" to "",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+        val paymentMap = mapOf(
+            "orderId" to orderId,
+            "userId" to uid,
+            "amount" to totalAmount,
+            "method" to paymentMethod,
+            "status" to payStatus,
+            "transactionRef" to transactionRef,
+            "gatewayOrderId" to orderNumber,
+            "failureReason" to "",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
         )
-
-        if (appliedCoupon != null && appliedCoupon.id.isNotBlank()) {
-            batch.update(
-                db.collection("coupons").document(appliedCoupon.id),
-                mapOf(
-                    "usedCount" to (appliedCoupon.usedCount + 1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        }
-
-        val notifRef = db.collection("notifications").document("notif_${orderId}")
-        batch.set(
-            notifRef,
-            mapOf(
-                "targetUserId" to uid,
-                "titleEn" to "Order Confirmed: $orderNumber",
-                "titleTe" to "ఆర్డర్ నిర్ధారించబడింది: $orderNumber",
-                "bodyEn" to "Total ₹${totalAmount.toInt()} via $paymentMethod. We will pack your items shortly.",
-                "bodyTe" to "మొత్తం ₹${totalAmount.toInt()} ($paymentMethod). మీ వస్తువులను త్వరలో ప్యాక్ చేస్తాము.",
-                "type" to "ORDER",
-                "referenceId" to orderId,
-                "isRead" to false,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        )
-
         val itemsPreview = items.take(2).joinToString(", ") { "${it.productNameEn} x${it.quantity}" } +
             if (items.size > 2) " +${items.size - 2} more" else ""
-        val adminNotifRef = db.collection("notifications").document("notif_admin_${orderId}")
-        batch.set(
-            adminNotifRef,
-            mapOf(
-                "targetUserId" to "ADMIN",
-                "titleEn" to "New Order #$orderNumber • ₹${totalAmount.toInt()}".take(145),
-                "titleTe" to "కొత్త ఆర్డర్ #$orderNumber • ₹${totalAmount.toInt()}".take(210),
-                "bodyEn" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(580),
-                "bodyTe" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(780),
-                "type" to "ORDER",
-                "referenceId" to orderId,
-                "isRead" to false,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
+        val customerNotifMap = mapOf(
+            "targetUserId" to uid,
+            "titleEn" to "Order Confirmed: $orderNumber",
+            "titleTe" to "ఆర్డర్ నిర్ధారించబడింది: $orderNumber",
+            "bodyEn" to "Total ₹${totalAmount.toInt()} via $paymentMethod. We will pack your items shortly.",
+            "bodyTe" to "మొత్తం ₹${totalAmount.toInt()} ($paymentMethod). మీ వస్తువులను త్వరలో ప్యాక్ చేస్తాము.",
+            "type" to "ORDER",
+            "referenceId" to orderId,
+            "isRead" to false,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        val adminNotifMap = mapOf(
+            "targetUserId" to "ADMIN",
+            "titleEn" to "New Order #$orderNumber • ₹${totalAmount.toInt()}".take(145),
+            "titleTe" to "కొత్త ఆర్డర్ #$orderNumber • ₹${totalAmount.toInt()}".take(210),
+            "bodyEn" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(580),
+            "bodyTe" to "${address.fullName} (${address.phone}, ${address.village}) • $itemsPreview • $paymentMethod".take(780),
+            "type" to "ORDER",
+            "referenceId" to orderId,
+            "isRead" to false,
+            "createdAt" to FieldValue.serverTimestamp()
         )
 
         try {
-            batch.commit().await()
+            if (walletUsedAmount > 0.0) {
+                val walletRef = db.collection("wallets").document(uid)
+                val debitTxnId = "txn_order_debit_$orderId"
+                val debitTxnRef = db.collection("walletTransactions").document(debitTxnId)
+                db.runTransaction { tx ->
+                    val walletSnap = tx.get(walletRef)
+                    val debitSnap = tx.get(debitTxnRef)
+                    require(walletSnap.exists()) { "Wallet not found" }
+                    require(!debitSnap.exists()) { "Duplicate wallet debit" }
+                    val prevBal = walletSnap.getDouble("balance") ?: 0.0
+                    val prevDebited = walletSnap.getDouble("totalDebited") ?: 0.0
+                    require(prevBal >= walletUsedAmount) { "Insufficient wallet balance" }
+                    val newBal = (prevBal - walletUsedAmount).coerceAtLeast(0.0)
+
+                    tx.set(
+                        debitTxnRef,
+                        mapOf(
+                            "transactionId" to debitTxnId,
+                            "userId" to uid,
+                            "type" to "ORDER_DEBIT",
+                            "direction" to "DEBIT",
+                            "amount" to walletUsedAmount,
+                            "balanceAfter" to newBal,
+                            "referenceId" to orderId,
+                            "descriptionEn" to "Wallet used on Order #$orderNumber",
+                            "descriptionTe" to "ఆర్డర్ #$orderNumber పై వాలెట్ ఉపయోగించారు",
+                            "performedBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    tx.update(
+                        walletRef,
+                        mapOf(
+                            "balance" to newBal,
+                            "totalDebited" to (prevDebited + walletUsedAmount),
+                            "lastTransactionId" to debitTxnId,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    tx.set(orderRef, orderMap)
+                    items.forEachIndexed { idx, item ->
+                        tx.set(
+                            orderRef.collection("orderItems").document("item_$idx"),
+                            mapOf(
+                                "orderId" to orderId,
+                                "userId" to uid,
+                                "productId" to item.productId,
+                                "productName" to item.productNameEn,
+                                "imageUrl" to item.imageUrl,
+                                "unitPrice" to item.sellingPrice,
+                                "quantity" to item.quantity,
+                                "lineTotal" to item.lineTotal(),
+                                "selectedColor" to item.selectedColor,
+                                "selectedSize" to item.selectedSize,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        val prod = productsById[item.productId]
+                        if (prod != null && prod.stock >= item.quantity) {
+                            tx.update(
+                                db.collection("products").document(item.productId),
+                                mapOf("stock" to (prod.stock - item.quantity), "updatedAt" to FieldValue.serverTimestamp())
+                            )
+                        }
+                        tx.delete(db.collection("users").document(uid).collection("cart").document(item.id))
+                    }
+                    tx.set(db.collection("payments").document(paymentId), paymentMap)
+                    if (appliedCoupon != null && appliedCoupon.id.isNotBlank()) {
+                        tx.update(
+                            db.collection("coupons").document(appliedCoupon.id),
+                            mapOf("usedCount" to (appliedCoupon.usedCount + 1L), "updatedAt" to FieldValue.serverTimestamp())
+                        )
+                    }
+                    tx.set(db.collection("notifications").document("notif_$orderId"), customerNotifMap)
+                    tx.set(db.collection("notifications").document("notif_admin_$orderId"), adminNotifMap)
+                }.await()
+            } else {
+                val batch = db.batch()
+                batch.set(orderRef, orderMap)
+                items.forEachIndexed { idx, item ->
+                    val itemRef = orderRef.collection("orderItems").document("item_$idx")
+                    batch.set(
+                        itemRef,
+                        mapOf(
+                            "orderId" to orderId,
+                            "userId" to uid,
+                            "productId" to item.productId,
+                            "productName" to item.productNameEn,
+                            "imageUrl" to item.imageUrl,
+                            "unitPrice" to item.sellingPrice,
+                            "quantity" to item.quantity,
+                            "lineTotal" to item.lineTotal(),
+                            "selectedColor" to item.selectedColor,
+                            "selectedSize" to item.selectedSize,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    val prod = productsById[item.productId]
+                    if (prod != null && prod.stock >= item.quantity) {
+                        batch.update(
+                            db.collection("products").document(item.productId),
+                            mapOf("stock" to (prod.stock - item.quantity), "updatedAt" to FieldValue.serverTimestamp())
+                        )
+                    }
+                    batch.delete(db.collection("users").document(uid).collection("cart").document(item.id))
+                }
+                batch.set(db.collection("payments").document(paymentId), paymentMap)
+                if (appliedCoupon != null && appliedCoupon.id.isNotBlank()) {
+                    batch.update(
+                        db.collection("coupons").document(appliedCoupon.id),
+                        mapOf("usedCount" to (appliedCoupon.usedCount + 1L), "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                batch.set(db.collection("notifications").document("notif_$orderId"), customerNotifMap)
+                batch.set(db.collection("notifications").document("notif_admin_$orderId"), adminNotifMap)
+                batch.commit().await()
+            }
+
             Order(
                 id = orderId,
                 orderNumber = orderNumber,
@@ -396,6 +452,7 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
                 subtotal = subtotal,
                 discountAmount = discountAmount,
                 couponCode = appliedCoupon?.code.orEmpty(),
+                walletUsedAmount = walletUsedAmount,
                 deliveryCharge = deliveryCharge,
                 totalAmount = totalAmount,
                 paymentMethod = paymentMethod,
@@ -504,6 +561,7 @@ class CartAndOrderRepository(private val db: FirebaseFirestore) {
         sb.appendLine("------------------------")
         sb.appendLine("Subtotal: ₹${order.subtotal.toInt()}")
         if (order.discountAmount > 0) sb.appendLine("Discount (${order.couponCode}): -₹${order.discountAmount.toInt()}")
+        if (order.walletUsedAmount > 0) sb.appendLine("Wallet Used: -₹${order.walletUsedAmount.toInt()}")
         sb.appendLine("Delivery: ${if (order.deliveryCharge <= 0) "FREE" else "₹${order.deliveryCharge.toInt()}"}")
         sb.appendLine("*Total Amount: ₹${order.totalAmount.toInt()}*")
         sb.appendLine("Payment: ${order.paymentMethod} (${order.paymentStatus})")

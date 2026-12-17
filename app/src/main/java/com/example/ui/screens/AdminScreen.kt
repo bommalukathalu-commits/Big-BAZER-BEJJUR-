@@ -95,13 +95,18 @@ import com.example.data.model.BackupRecord
 import com.example.data.model.Banner
 import com.example.data.model.Category
 import com.example.data.model.Coupon
+import com.example.data.model.CustomerWallet
 import com.example.data.model.DeletedProduct
 import com.example.data.model.Order
 import com.example.data.model.PaymentRecord
 import com.example.data.model.Product
+import com.example.data.model.ReferralRecord
+import com.example.data.model.RewardSettings
 import com.example.data.model.ShopSettings
+import com.example.data.model.SpinGrant
 import com.example.data.model.SupportTicket
 import com.example.data.model.UserProfile
+import com.example.data.model.WalletTransaction
 import com.example.data.repository.AdminAnalyticsSummary
 import com.example.data.repository.CloudDiagnosticsSummary
 import com.example.data.util.ImageProcessor
@@ -186,13 +191,20 @@ fun AdminPanelScreen(
     onRecoverHiddenProducts: () -> Unit,
     onRunBackup: (String, (BackupRecord) -> Unit) -> Unit,
     onRestoreFromBackup: (BackupRecord) -> Unit,
-    onUpdateShopSettings: (ShopSettings) -> Unit
+    onUpdateShopSettings: (ShopSettings) -> Unit,
+    rewardSettings: RewardSettings = RewardSettings(),
+    allSpinGrants: List<SpinGrant> = emptyList(),
+    allReferrals: List<ReferralRecord> = emptyList(),
+    allWallets: List<CustomerWallet> = emptyList(),
+    allWalletTransactions: List<WalletTransaction> = emptyList(),
+    onSaveRewardSettings: (RewardSettings) -> Unit = {},
+    onAdjustWallet: (String, Boolean, Double, String, () -> Unit) -> Unit = { _, _, _, _, _ -> }
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 6)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 7)) }
     LaunchedEffect(initialTab) {
-        selectedTab = initialTab.coerceIn(0, 6)
+        selectedTab = initialTab.coerceIn(0, 7)
     }
     val tabs = listOf(
         "Analytics",
@@ -201,7 +213,8 @@ fun AdminPanelScreen(
         "Orders & Payments",
         "Customers & Support",
         "Recycle Bin",
-        "Backups & Settings"
+        "Backups & Settings",
+        "Spin, Refer & Wallet"
     )
     val pendingOrdersCount = maxOf(analytics.newOrdersCount, liveNewOrdersCount)
 
@@ -300,6 +313,17 @@ fun AdminPanelScreen(
                     onRunBackup = onRunBackup,
                     onRestoreFromBackup = onRestoreFromBackup,
                     onUpdateShopSettings = onUpdateShopSettings
+                )
+                7 -> AdminRewardsTab(
+                    rewardSettings = rewardSettings,
+                    allSpinGrants = allSpinGrants,
+                    allReferrals = allReferrals,
+                    allWallets = allWallets,
+                    allWalletTransactions = allWalletTransactions,
+                    customers = customers,
+                    isBusy = isBusy,
+                    onSaveRewardSettings = onSaveRewardSettings,
+                    onAdjustWallet = onAdjustWallet
                 )
             }
         }

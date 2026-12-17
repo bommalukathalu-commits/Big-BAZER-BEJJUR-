@@ -25,10 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -98,6 +101,12 @@ fun AccountScreen(
     newOrdersCount: Int = 0,
     onOpenAdminOrders: () -> Unit = onOpenAdminPanel,
     onShareApp: () -> Unit,
+    walletBalance: Double = 0.0,
+    pendingSpinsCount: Int = 0,
+    myReferralCode: String = "",
+    onOpenWallet: () -> Unit = {},
+    onOpenSpinAndWin: () -> Unit = {},
+    onOpenReferAndEarn: () -> Unit = {},
     availableUpdate: AppUpdateInfo? = null,
     isCheckingUpdate: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
@@ -160,6 +169,45 @@ fun AccountScreen(
                     IconButton(onClick = { showEditProfile = true }) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit Profile")
                     }
+                }
+            }
+        }
+
+        // Customer Wallet Summary Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenWallet)
+                    .testTag("account_wallet_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountBalanceWallet,
+                        contentDescription = strings.walletBalanceTitle,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.walletBalanceTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (isTelugu) "వాలెట్ చరిత్ర & రివార్డులు చూడండి" else "View history & apply rewards at checkout",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    Text(
+                        text = "₹${walletBalance.toInt()}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -269,6 +317,18 @@ fun AccountScreen(
 
         // Feature Menu Items
         item {
+            AccountMenuRow(
+                icon = Icons.Default.Casino,
+                title = if (pendingSpinsCount > 0) "${strings.spinAndWin} ($pendingSpinsCount)" else strings.spinAndWin,
+                subtitle = strings.spinAndWinSubtitle,
+                onClick = onOpenSpinAndWin
+            )
+            AccountMenuRow(
+                icon = Icons.Default.GroupAdd,
+                title = strings.referAndEarn,
+                subtitle = if (myReferralCode.isNotBlank()) "${strings.myReferralCode}: $myReferralCode" else strings.referAndEarnSubtitle,
+                onClick = onOpenReferAndEarn
+            )
             AccountMenuRow(
                 icon = Icons.Default.LocationOn,
                 title = strings.profileAndAddresses,

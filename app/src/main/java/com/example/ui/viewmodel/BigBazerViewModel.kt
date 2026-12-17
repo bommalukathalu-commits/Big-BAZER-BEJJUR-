@@ -12,23 +12,30 @@ import com.example.data.model.CartItem
 import com.example.data.model.Category
 import com.example.data.model.Coupon
 import com.example.data.model.CustomerAddress
+import com.example.data.model.CustomerWallet
 import com.example.data.model.DeletedProduct
 import com.example.data.model.Order
 import com.example.data.model.PaymentRecord
 import com.example.data.model.Product
 import com.example.data.model.ProductReview
+import com.example.data.model.ReferralRecord
+import com.example.data.model.RewardSettings
 import com.example.data.model.ShopSettings
+import com.example.data.model.SpinGrant
 import com.example.data.model.SupportTicket
 import com.example.data.model.UserProfile
+import com.example.data.model.WalletTransaction
 import com.example.data.model.WishlistItem
 import com.example.data.repository.AdminAnalyticsSummary
 import com.example.data.repository.AdminOpsRepository
 import com.example.data.repository.CartAndOrderRepository
 import com.example.data.repository.CloudDiagnosticsSummary
+import com.example.data.repository.RewardsRepository
 import com.example.data.repository.StoreRepository
 import com.example.data.util.AdminOrderAlertHelper
 import com.example.data.util.LocalNotificationHelper
 import com.example.data.util.ProcessedImagePayload
+import com.example.data.util.RewardCalculations
 import com.example.data.util.VisualMatchStatus
 import com.example.data.util.VisualProductSearchHelper
 import com.example.data.util.VisualSearchResult
@@ -66,6 +73,7 @@ data class CheckoutSummary(
     val subtotal: Double = 0.0,
     val discountAmount: Double = 0.0,
     val deliveryCharge: Double = 0.0,
+    val walletUsedAmount: Double = 0.0,
     val totalAmount: Double = 0.0
 )
 
@@ -85,6 +93,7 @@ class BigBazerViewModel(
     private val storeRepo: StoreRepository,
     private val cartRepo: CartAndOrderRepository,
     private val adminRepo: AdminOpsRepository,
+    private val rewardsRepo: RewardsRepository,
     private val currentUserId: String,
     private val appContext: Context
 ) : ViewModel() {
@@ -136,12 +145,23 @@ class BigBazerViewModel(
     private val _isHomeRefreshing = MutableStateFlow(false)
     val isHomeRefreshing: StateFlow<Boolean> = _isHomeRefreshing.asStateFlow()
 
+    private val _useWalletInCheckout = MutableStateFlow(false)
+    val useWalletInCheckout: StateFlow<Boolean> = _useWalletInCheckout.asStateFlow()
+
+    private val _myReferralCode = MutableStateFlow("")
+
     init {
         viewModelScope.launch {
             val adminResult = storeRepo.ensureUserSessionAndCheckAdmin()
             val admin = adminResult.getOrDefault(false)
             _isAdmin.value = admin
             AdminOrderAlertHelper.setAdminDeviceEnabled(appContext, admin)
+            rewardsRepo.ensureCustomerReferralAndWallet(
+                userId = currentUserId,
+                displayName = userProfile.value?.displayName ?: "Customer"
+            ).onSuccess { code ->
+                if (code.isNotBlank()) _myReferralCode.value = code
+            }
             if (admin) {
                 runAutoDailyBackupIfNeeded()
             }
@@ -313,6 +333,38 @@ class BigBazerViewModel(
         .resilientStream("userTickets", emptyList())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val rewardSettings: StateFlow<RewardSettings> = rewardsRepo.observeRewardSettings()
+        .resilientStream("rewardSettings", RewardSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RewardSettings())
+
+    val wallet: StateFlow<CustomerWallet> = rewardsRepo.observeWallet(currentUserId)
+        .resilientStream("wallet", CustomerWallet(id = currentUserId, userId = currentUserId))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CustomerWallet(id = currentUserId, userId = currentUserId))
+
+    val walletTransactions: StateFlow<List<WalletTransaction>> = rewardsRepo.observeWalletTransactions(currentUserId)
+        .resilientStream("walletTransactions", emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val userSpinGrants: StateFlow<List<SpinGrant>> = rewardsRepo.observeUserSpinGrants(currentUserId)
+        .resilientStream("spinGrants", emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val pendingSpinsCount: StateFlow<Int> = userSpinGrants
+        .map { list -> list.count { it.status == "PENDING" } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val userReferrals: StateFlow<List<ReferralRecord>> = rewardsRepo.observeUserReferralsAsReferrer(currentUserId)
+        .resilientStream("userReferrals", emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myAppliedReferral: StateFlow<ReferralRecord?> = rewardsRepo.observeMyAppliedReferral(currentUserId)
+        .resilientStream("myAppliedReferral", null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    val myReferralCode: StateFlow<String> = combine(userProfile, _myReferralCode) { profile, generated ->
+        profile?.referralCode?.takeIf { it.isNotBlank() } ?: generated
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val notifications: StateFlow<List<AppNotification>> = isAdmin
         .flatMapLatest { admin ->
@@ -368,22 +420,41 @@ class BigBazerViewModel(
                 }
             }
         }
+
+        viewModelScope.launch {
+            combine(userOrders, rewardSettings) { orders, settings -> orders to settings }
+                .collect { (orders, settings) ->
+                    if (orders.isNotEmpty()) {
+                        rewardsRepo.reconcileDeliveredOrders(orders, settings)
+                    }
+                }
+        }
     }
 
     val checkoutSummary: StateFlow<CheckoutSummary> = combine(
         cartItems,
         appliedCoupon,
-        shopSettings
-    ) { items, coupon, settings ->
+        shopSettings,
+        wallet,
+        _useWalletInCheckout
+    ) { items, coupon, settings, currentWallet, useWallet ->
         val sub = items.sumOf { it.lineTotal() }
         val disc = coupon?.calculateDiscount(sub) ?: 0.0
         val afterDisc = (sub - disc).coerceAtLeast(0.0)
         val delivery = if (items.isEmpty() || afterDisc >= settings.freeDeliveryThreshold) 0.0 else settings.baseDeliveryCharge
+        val walletCalc = RewardCalculations.computeWalletCheckoutTotals(
+            subtotal = sub,
+            discountAmount = disc,
+            deliveryCharge = delivery,
+            availableWalletBalance = currentWallet.balance,
+            useWallet = useWallet && items.isNotEmpty()
+        )
         CheckoutSummary(
             subtotal = sub,
             discountAmount = disc,
             deliveryCharge = delivery,
-            totalAmount = afterDisc + delivery
+            walletUsedAmount = walletCalc.walletUsedAmount,
+            totalAmount = walletCalc.finalPayableAmount
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CheckoutSummary())
 
@@ -430,6 +501,30 @@ class BigBazerViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val auditLogs: StateFlow<List<AuditLog>> = adminActive.flatMapLatest { active ->
         if (active) adminRepo.observeAuditLogs().resilientStream("auditLogs", emptyList()) { adminRepo.getCachedAuditLogs() }
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allWallets: StateFlow<List<CustomerWallet>> = adminActive.flatMapLatest { active ->
+        if (active) rewardsRepo.observeAllWallets().resilientStream("allWallets", emptyList())
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allWalletTransactions: StateFlow<List<WalletTransaction>> = adminActive.flatMapLatest { active ->
+        if (active) rewardsRepo.observeAllWalletTransactions().resilientStream("allWalletTransactions", emptyList())
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allSpinGrants: StateFlow<List<SpinGrant>> = adminActive.flatMapLatest { active ->
+        if (active) rewardsRepo.observeAllSpinGrants().resilientStream("allSpinGrants", emptyList())
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allReferrals: StateFlow<List<ReferralRecord>> = adminActive.flatMapLatest { active ->
+        if (active) rewardsRepo.observeAllReferrals().resilientStream("allReferrals", emptyList())
         else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -629,12 +724,14 @@ class BigBazerViewModel(
                 appliedCoupon = coupon,
                 subtotal = summary.subtotal,
                 discountAmount = summary.discountAmount,
+                walletUsedAmount = summary.walletUsedAmount,
                 deliveryCharge = summary.deliveryCharge,
                 totalAmount = summary.totalAmount,
                 initialPaymentStatus = initialPaymentStatus,
                 transactionRef = transactionRef
             ).onSuccess { order ->
                 _appliedCoupon.value = null
+                _useWalletInCheckout.value = false
                 _isBusy.value = false
                 LocalNotificationHelper.showNotification(
                     appContext,
@@ -648,6 +745,89 @@ class BigBazerViewModel(
                 _isBusy.value = false
                 _statusMessage.value = err.unwrapFirestoreMessage("Order placement failed")
             }
+        }
+    }
+
+    // --- Spin & Win, Refer & Earn, and Customer Wallet Actions ---
+
+    fun setUseWalletInCheckout(use: Boolean) {
+        _useWalletInCheckout.value = use
+    }
+
+    fun spinWheelForOrder(
+        orderId: String,
+        onResult: (SpinGrant) -> Unit,
+        onError: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            rewardsRepo.executeSpinForOrder(orderId)
+                .onSuccess { grant ->
+                    _isBusy.value = false
+                    onResult(grant)
+                }
+                .onFailure { err ->
+                    _isBusy.value = false
+                    val msg = err.unwrapFirestoreMessage("Could not complete spin")
+                    _statusMessage.value = msg
+                    onError(msg)
+                }
+        }
+    }
+
+    fun applyFriendReferralCode(code: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val profile = userProfile.value
+            rewardsRepo.applyReferralCode(
+                rawCode = code,
+                refereeName = profile?.displayName ?: "Customer",
+                refereeEmail = profile?.email.orEmpty()
+            ).onSuccess {
+                _isBusy.value = false
+                _statusMessage.value = "Referral code applied! Complete your first order to unlock ₹${rewardSettings.value.refereeRewardAmount.toInt()}."
+                onSuccess()
+            }.onFailure { err ->
+                _isBusy.value = false
+                _statusMessage.value = err.unwrapFirestoreMessage("Could not apply referral code")
+            }
+        }
+    }
+
+    fun saveRewardSettingsAdmin(settings: RewardSettings) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            rewardsRepo.saveRewardSettings(settings)
+                .onSuccess {
+                    _isBusy.value = false
+                    _statusMessage.value = "Reward settings saved"
+                }
+                .onFailure { err ->
+                    _isBusy.value = false
+                    _statusMessage.value = err.unwrapFirestoreMessage("Failed to save reward settings")
+                }
+        }
+    }
+
+    fun adjustWalletAdmin(
+        targetUserId: String,
+        isCredit: Boolean,
+        amount: Double,
+        reason: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            rewardsRepo.adminAdjustWallet(targetUserId, isCredit, amount, reason)
+                .onSuccess {
+                    _isBusy.value = false
+                    _statusMessage.value = if (isCredit) "Credited ₹${amount.toInt()} to wallet" else "Debited ₹${amount.toInt()} from wallet"
+                    onDone()
+                }
+                .onFailure { err ->
+                    _isBusy.value = false
+                    _statusMessage.value = err.unwrapFirestoreMessage("Wallet adjustment failed")
+                }
         }
     }
 

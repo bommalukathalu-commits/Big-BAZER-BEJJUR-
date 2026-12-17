@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -97,6 +98,9 @@ fun CartScreen(
     onRemoveItem: (String) -> Unit,
     onApplyCoupon: (String) -> Unit,
     onRemoveCoupon: () -> Unit,
+    walletBalance: Double = 0.0,
+    useWalletInCheckout: Boolean = false,
+    onToggleUseWallet: (Boolean) -> Unit = {},
     onProceedToCheckout: () -> Unit,
     onBrowseStore: () -> Unit
 ) {
@@ -336,6 +340,30 @@ fun CartScreen(
                     if (summary.discountAmount > 0) {
                         PriceRow(strings.discount, "-₹${summary.discountAmount.toInt()}", SuccessGreen)
                     }
+                    if (walletBalance > 0.0 || summary.walletUsedAmount > 0.0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.useWalletBalance, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${strings.availableBalance}: ₹${walletBalance.toInt()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Switch(
+                                checked = useWalletInCheckout,
+                                onCheckedChange = onToggleUseWallet,
+                                modifier = Modifier.testTag("cart_use_wallet_switch")
+                            )
+                        }
+                        if (summary.walletUsedAmount > 0) {
+                            PriceRow(strings.walletBalanceTitle, "-₹${summary.walletUsedAmount.toInt()}", SuccessGreen)
+                        }
+                    }
                     PriceRow(
                         strings.deliveryCharge,
                         if (summary.deliveryCharge <= 0) strings.freeDelivery else "₹${summary.deliveryCharge.toInt()}",
@@ -401,6 +429,9 @@ fun CheckoutScreen(
     isBusy: Boolean,
     defaultName: String,
     defaultPhone: String,
+    walletBalance: Double = 0.0,
+    useWalletInCheckout: Boolean = false,
+    onToggleUseWallet: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onSaveAddress: (CustomerAddress, () -> Unit) -> Unit,
     onPlaceOrder: (CustomerAddress, String, String, String, (Order) -> Unit) -> Unit,
@@ -674,6 +705,30 @@ fun CheckoutScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PriceRow(strings.subtotal, "₹${summary.subtotal.toInt()}")
                         if (summary.discountAmount > 0) PriceRow(strings.discount, "-₹${summary.discountAmount.toInt()}", SuccessGreen)
+                        if (walletBalance > 0.0 || summary.walletUsedAmount > 0.0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(strings.useWalletBalance, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${strings.availableBalance}: ₹${walletBalance.toInt()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Switch(
+                                    checked = useWalletInCheckout,
+                                    onCheckedChange = onToggleUseWallet,
+                                    modifier = Modifier.testTag("checkout_use_wallet_switch")
+                                )
+                            }
+                            if (summary.walletUsedAmount > 0) {
+                                PriceRow(strings.walletBalanceTitle, "-₹${summary.walletUsedAmount.toInt()}", SuccessGreen)
+                            }
+                        }
                         PriceRow(strings.deliveryCharge, if (summary.deliveryCharge <= 0) strings.freeDelivery else "₹${summary.deliveryCharge.toInt()}")
                         HorizontalDivider()
                         PriceRow(strings.totalPayable, "₹${summary.totalAmount.toInt()}", MaterialTheme.colorScheme.primary)

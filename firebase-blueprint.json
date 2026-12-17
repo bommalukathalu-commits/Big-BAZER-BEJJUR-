@@ -12,6 +12,7 @@
         "photoUrl": { "type": "string", "description": "Profile photo URL" },
         "preferredLanguage": { "type": "string", "enum": ["en", "te"], "description": "Preferred UI language" },
         "role": { "type": "string", "enum": ["customer"], "description": "Customer role" },
+        "referralCode": { "type": "string", "description": "Unique immutable customer referral code" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
@@ -218,6 +219,7 @@
         "subtotal": { "type": "number" },
         "discountAmount": { "type": "number" },
         "couponCode": { "type": "string" },
+        "walletUsedAmount": { "type": "number", "description": "Customer wallet amount applied to this order" },
         "deliveryCharge": { "type": "number" },
         "totalAmount": { "type": "number" },
         "paymentMethod": { "type": "string", "enum": ["COD", "UPI", "GATEWAY"] },
@@ -411,7 +413,7 @@
       "description": "Shop WhatsApp, UPI, Gateway, and Bejjur delivery configuration",
       "type": "object",
       "properties": {
-        "settingType": { "type": "string", "enum": ["shop", "delivery"] },
+        "settingType": { "type": "string", "enum": ["shop", "delivery", "rewards"] },
         "shopName": { "type": "string" },
         "whatsappNumber": { "type": "string" },
         "upiId": { "type": "string" },
@@ -426,9 +428,107 @@
         "estimatedDeliveryDays": { "type": "string" },
         "autoBackupEnabled": { "type": "boolean" },
         "backupRetentionDays": { "type": "integer" },
+        "spinEnabled": { "type": "boolean" },
+        "referralEnabled": { "type": "boolean" },
+        "referrerRewardAmount": { "type": "number" },
+        "refereeRewardAmount": { "type": "number" },
+        "minOrderAmountForSpin": { "type": "number" },
+        "minOrderAmountForReferral": { "type": "number" },
+        "spinSegments": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["settingType", "updatedAt"]
+    },
+    "CustomerWallet": {
+      "title": "CustomerWallet",
+      "description": "Customer wallet balance and cumulative reward/spend counters",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "balance": { "type": "number" },
+        "spinRewardsTotal": { "type": "number" },
+        "referralRewardsTotal": { "type": "number" },
+        "totalCredited": { "type": "number" },
+        "totalDebited": { "type": "number" },
+        "lastTransactionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "spinRewardsTotal", "referralRewardsTotal", "totalCredited", "totalDebited", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable customer wallet credit or debit ledger record",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["SPIN_REWARD", "REFERRAL_BONUS", "ORDER_DEBIT", "ADMIN_CREDIT", "ADMIN_DEBIT"] },
+        "direction": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+        "amount": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "referenceId": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "descriptionTe": { "type": "string" },
+        "performedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "userId", "type", "direction", "amount", "balanceAfter", "descriptionEn", "performedBy", "createdAt"]
+    },
+    "SpinGrant": {
+      "title": "SpinGrant",
+      "description": "Single-use Spin & Win ticket linked 1:1 with a qualifying delivered order",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "orderAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "SPUN"] },
+        "rewardAmount": { "type": "number" },
+        "rewardLabel": { "type": "string" },
+        "segmentId": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "spunAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderId", "orderNumber", "orderAmount", "status", "rewardAmount", "createdAt"]
+    },
+    "ReferralCodeIndex": {
+      "title": "ReferralCodeIndex",
+      "description": "Lookup index mapping referral code to owner userId",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "userId", "ownerName", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Customer referral binding keyed by refereeUserId",
+      "type": "object",
+      "properties": {
+        "referrerUserId": { "type": "string" },
+        "referrerName": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "refereeUserId": { "type": "string" },
+        "refereeName": { "type": "string" },
+        "refereeEmail": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "REJECTED"] },
+        "qualifyingOrderId": { "type": "string" },
+        "qualifyingOrderNumber": { "type": "string" },
+        "referrerRewardAmount": { "type": "number" },
+        "refereeRewardAmount": { "type": "number" },
+        "rewardCredited": { "type": "boolean" },
+        "referrerTxnId": { "type": "string" },
+        "refereeTxnId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUserId", "referrerCode", "refereeUserId", "status", "rewardCredited", "createdAt"]
     }
   },
   "firestore": {
@@ -518,7 +618,27 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "ShopAndDeliverySettings" },
-      "description": "Shop and delivery configuration settings"
+      "description": "Shop, delivery, spin, referral, and reward configuration settings"
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "CustomerWallet" },
+      "description": "Customer wallet balances and reward totals"
+    },
+    "/walletTransactions/{txnId}": {
+      "schema": { "$ref": "WalletTransaction" },
+      "description": "Immutable customer wallet transaction ledger"
+    },
+    "/spinGrants/{orderId}": {
+      "schema": { "$ref": "SpinGrant" },
+      "description": "Single-use Spin & Win grants per qualifying delivered order"
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "ReferralCodeIndex" },
+      "description": "Unique customer referral code lookup index"
+    },
+    "/referrals/{refereeUserId}": {
+      "schema": { "$ref": "ReferralRecord" },
+      "description": "Customer referral relationships and reward settlement status"
     }
   }
 }

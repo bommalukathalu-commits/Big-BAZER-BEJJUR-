@@ -66,6 +66,7 @@ service cloud.firestore {
              isOptString(data, 'photoUrl', 500) &&
              (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'te']) &&
              (!('role' in data) || data.role == 'customer') &&
+             isOptString(data, 'referralCode', 24) &&
              validTs(data.createdAt) && validTs(data.updatedAt);
     }
 
@@ -211,6 +212,7 @@ service cloud.firestore {
              (!('subtotal' in data) || (data.subtotal is number && data.subtotal >= 0)) &&
              (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0)) &&
              isOptString(data, 'couponCode', 40) &&
+             (!('walletUsedAmount' in data) || (data.walletUsedAmount is number && data.walletUsedAmount >= 0 && data.walletUsedAmount <= 10000000)) &&
              (!('deliveryCharge' in data) || (data.deliveryCharge is number && data.deliveryCharge >= 0)) &&
              data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000 &&
              data.paymentMethod in ['COD', 'UPI', 'GATEWAY'] &&
@@ -335,7 +337,7 @@ service cloud.firestore {
     }
 
     function isValidSettings(data) {
-      return data.settingType in ['shop', 'delivery'] &&
+      return data.settingType in ['shop', 'delivery', 'rewards'] &&
              isOptString(data, 'shopName', 100) &&
              isOptString(data, 'whatsappNumber', 20) &&
              isOptString(data, 'upiId', 120) &&
@@ -350,7 +352,81 @@ service cloud.firestore {
              isOptString(data, 'estimatedDeliveryDays', 60) &&
              (!('autoBackupEnabled' in data) || data.autoBackupEnabled is bool) &&
              (!('backupRetentionDays' in data) || (data.backupRetentionDays is int && data.backupRetentionDays >= 1 && data.backupRetentionDays <= 365)) &&
+             (!('spinEnabled' in data) || data.spinEnabled is bool) &&
+             (!('referralEnabled' in data) || data.referralEnabled is bool) &&
+             (!('referrerRewardAmount' in data) || (data.referrerRewardAmount is number && data.referrerRewardAmount >= 0 && data.referrerRewardAmount <= 500)) &&
+             (!('refereeRewardAmount' in data) || (data.refereeRewardAmount is number && data.refereeRewardAmount >= 0 && data.refereeRewardAmount <= 500)) &&
+             (!('minOrderAmountForSpin' in data) || (data.minOrderAmountForSpin is number && data.minOrderAmountForSpin >= 0)) &&
+             (!('minOrderAmountForReferral' in data) || (data.minOrderAmountForReferral is number && data.minOrderAmountForReferral >= 0)) &&
+             (!('spinSegments' in data) || (data.spinSegments is list && data.spinSegments.size() >= 1 && data.spinSegments.size() <= 12)) &&
              validTs(data.updatedAt);
+    }
+
+    function isValidWallet(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.balance is number && data.balance >= 0 && data.balance <= 10000000 &&
+             data.spinRewardsTotal is number && data.spinRewardsTotal >= 0 && data.spinRewardsTotal <= 10000000 &&
+             data.referralRewardsTotal is number && data.referralRewardsTotal >= 0 && data.referralRewardsTotal <= 10000000 &&
+             data.totalCredited is number && data.totalCredited >= 0 && data.totalCredited <= 10000000 &&
+             data.totalDebited is number && data.totalDebited >= 0 && data.totalDebited <= 10000000 &&
+             isOptString(data, 'lastTransactionId', 128) &&
+             validTs(data.createdAt) && validTs(data.updatedAt);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['SPIN_REWARD', 'REFERRAL_BONUS', 'ORDER_DEBIT', 'ADMIN_CREDIT', 'ADMIN_DEBIT'] &&
+             data.direction in ['CREDIT', 'DEBIT'] &&
+             data.amount is number && data.amount >= 0 && data.amount <= 50000 &&
+             data.balanceAfter is number && data.balanceAfter >= 0 && data.balanceAfter <= 10000000 &&
+             isOptString(data, 'referenceId', 128) &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 300 &&
+             isOptString(data, 'descriptionTe', 300) &&
+             data.performedBy is string && data.performedBy.size() >= 1 && data.performedBy.size() <= 128 &&
+             validTs(data.createdAt);
+    }
+
+    function isValidSpinGrant(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 &&
+             data.orderAmount is number && data.orderAmount >= 0 && data.orderAmount <= 10000000 &&
+             data.status in ['PENDING', 'SPUN'] &&
+             data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 500 &&
+             isOptString(data, 'rewardLabel', 120) &&
+             isOptString(data, 'segmentId', 64) &&
+             isOptString(data, 'transactionId', 128) &&
+             validTs(data.createdAt) &&
+             (!('spunAt' in data) || data.spunAt == null || validTs(data.spunAt));
+    }
+
+    function isValidReferralCodeIndex(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 24 &&
+             data.code.matches('^[A-Z0-9]+$') &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+             validTs(data.createdAt);
+    }
+
+    function isValidReferralRecord(data) {
+      return data.referrerUserId is string && data.referrerUserId.size() >= 1 && data.referrerUserId.size() <= 128 &&
+             isOptString(data, 'referrerName', 100) &&
+             data.referrerCode is string && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 24 &&
+             data.refereeUserId is string && data.refereeUserId.size() >= 1 && data.refereeUserId.size() <= 128 &&
+             data.referrerUserId != data.refereeUserId &&
+             isOptString(data, 'refereeName', 100) &&
+             isOptString(data, 'refereeEmail', 160) &&
+             data.status in ['PENDING', 'COMPLETED', 'REJECTED'] &&
+             isOptString(data, 'qualifyingOrderId', 128) &&
+             isOptString(data, 'qualifyingOrderNumber', 40) &&
+             data.referrerRewardAmount is number && data.referrerRewardAmount >= 0 && data.referrerRewardAmount <= 500 &&
+             data.refereeRewardAmount is number && data.refereeRewardAmount >= 0 && data.refereeRewardAmount <= 500 &&
+             data.rewardCredited is bool &&
+             isOptString(data, 'referrerTxnId', 128) &&
+             isOptString(data, 'refereeTxnId', 128) &&
+             validTs(data.createdAt) &&
+             (!('completedAt' in data) || data.completedAt == null || validTs(data.completedAt));
     }
 
     // --- Collection Rules ---
@@ -363,12 +439,20 @@ service cloud.firestore {
                        isValidUser(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'preferredLanguage', 'role', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'preferredLanguage', 'role', 'referralCode', 'createdAt', 'updatedAt']);
       allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
                        isValidUser(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLanguage', 'updatedAt']));
+                       (
+                         isAdmin() ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLanguage', 'updatedAt']) ||
+                         (
+                           (!('referralCode' in existing()) || existing().referralCode == '' || existing().referralCode == null) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'updatedAt']) &&
+                           incoming().referralCode is string && incoming().referralCode.size() >= 4
+                         )
+                       );
       allow delete: if false;
 
       match /addresses/{addressId} {
@@ -481,7 +565,12 @@ service cloud.firestore {
       allow create: if isValidId(orderId) && isSignedIn() &&
                        isValidOrder(incoming()) &&
                        incoming().userId == request.auth.uid &&
-                       incoming().orderStatus == 'NEW';
+                       incoming().orderStatus == 'NEW' &&
+                       (
+                         !('walletUsedAmount' in incoming()) ||
+                         incoming().walletUsedAmount == 0 ||
+                         existsAfter(/databases/$(database)/documents/walletTransactions/$('txn_order_debit_' + orderId))
+                       );
       allow update: if isValidId(orderId) && isSignedIn() &&
                        isValidOrder(incoming()) &&
                        incoming().userId == existing().userId &&
@@ -560,7 +649,17 @@ service cloud.firestore {
                      (existing().targetUserId in [request.auth.uid, 'ALL'] || isAdmin());
       allow create: if isValidId(notificationId) && isSignedIn() &&
                        isValidNotification(incoming()) &&
-                       (isAdmin() || incoming().targetUserId == request.auth.uid || incoming().targetUserId == 'ADMIN');
+                       (
+                         isAdmin() ||
+                         incoming().targetUserId == request.auth.uid ||
+                         incoming().targetUserId == 'ADMIN' ||
+                         (
+                           notificationId == 'notif_ref_rr_' + request.auth.uid &&
+                           incoming().type == 'OFFER' &&
+                           exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                           get(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUserId == incoming().targetUserId
+                         )
+                       );
       allow update: if isValidId(notificationId) && isSignedIn() &&
                        isValidNotification(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
@@ -610,6 +709,227 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get, list: if isSignedIn();
       allow create, update: if isValidId(settingId) && isAdmin() && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 12. Customer Wallets & Immutable Wallet Transactions Ledger
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isSignedIn() &&
+                       isValidWallet(incoming()) &&
+                       incoming().userId == userId &&
+                       (
+                         (
+                           isOwner(userId) &&
+                           incoming().balance == 0 &&
+                           incoming().spinRewardsTotal == 0 &&
+                           incoming().referralRewardsTotal == 0 &&
+                           incoming().totalCredited == 0 &&
+                           incoming().totalDebited == 0 &&
+                           (!('lastTransactionId' in incoming()) || incoming().lastTransactionId == '')
+                         ) ||
+                         (
+                           incoming().lastTransactionId is string &&
+                           incoming().lastTransactionId.size() > 0 &&
+                           existsAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)) &&
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.userId == userId &&
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.balanceAfter == incoming().balance &&
+                           (
+                             isAdmin() ||
+                             (
+                               isOwner(userId) &&
+                               getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.direction == 'CREDIT' &&
+                               incoming().balance == getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                               incoming().totalCredited == incoming().balance &&
+                               incoming().totalDebited == 0
+                             ) ||
+                             (
+                               getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.type == 'REFERRAL_BONUS' &&
+                               getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.performedBy == request.auth.uid &&
+                               incoming().balance == getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                               incoming().referralRewardsTotal == incoming().balance &&
+                               incoming().spinRewardsTotal == 0 &&
+                               incoming().totalCredited == incoming().balance &&
+                               incoming().totalDebited == 0
+                             )
+                           )
+                         )
+                       );
+      allow update: if isValidId(userId) && isSignedIn() &&
+                       isValidWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().lastTransactionId is string &&
+                       incoming().lastTransactionId.size() > 0 &&
+                       incoming().lastTransactionId != existing().lastTransactionId &&
+                       existsAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)) &&
+                       getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.userId == userId &&
+                       getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.balanceAfter == incoming().balance &&
+                       (
+                         (
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.direction == 'CREDIT' &&
+                           incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                           incoming().totalCredited == existing().totalCredited + getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                           incoming().totalDebited == existing().totalDebited
+                         ) ||
+                         (
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.direction == 'DEBIT' &&
+                           incoming().balance == existing().balance - getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                           incoming().totalDebited == existing().totalDebited + getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.amount &&
+                           incoming().totalCredited == existing().totalCredited
+                         )
+                       ) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.type in ['SPIN_REWARD', 'REFERRAL_BONUS', 'ORDER_DEBIT']
+                         ) ||
+                         (
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.type == 'REFERRAL_BONUS' &&
+                           getAfter(/databases/$(database)/documents/walletTransactions/$(incoming().lastTransactionId)).data.performedBy == request.auth.uid
+                         )
+                       );
+      allow delete: if false;
+    }
+
+    match /walletTransactions/{txnId} {
+      allow get: if isValidId(txnId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(txnId) && isSignedIn() &&
+                       isValidWalletTransaction(incoming()) &&
+                       !exists(/databases/$(database)/documents/walletTransactions/$(txnId)) &&
+                       existsAfter(/databases/$(database)/documents/wallets/$(incoming().userId)) &&
+                       getAfter(/databases/$(database)/documents/wallets/$(incoming().userId)).data.lastTransactionId == txnId &&
+                       (
+                         (isAdmin() && incoming().type in ['ADMIN_CREDIT', 'ADMIN_DEBIT']) ||
+                         (
+                           incoming().type == 'SPIN_REWARD' &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().direction == 'CREDIT' &&
+                           txnId == 'txn_spin_' + incoming().referenceId &&
+                           exists(/databases/$(database)/documents/spinGrants/$(incoming().referenceId)) &&
+                           get(/databases/$(database)/documents/spinGrants/$(incoming().referenceId)).data.userId == request.auth.uid &&
+                           get(/databases/$(database)/documents/spinGrants/$(incoming().referenceId)).data.status == 'PENDING' &&
+                           getAfter(/databases/$(database)/documents/spinGrants/$(incoming().referenceId)).data.status == 'SPUN' &&
+                           getAfter(/databases/$(database)/documents/spinGrants/$(incoming().referenceId)).data.rewardAmount == incoming().amount
+                         ) ||
+                         (
+                           incoming().type == 'REFERRAL_BONUS' &&
+                           incoming().direction == 'CREDIT' &&
+                           (isAdmin() || incoming().performedBy == request.auth.uid) &&
+                           (
+                             (
+                               txnId == 'txn_ref_referee_' + incoming().userId &&
+                               exists(/databases/$(database)/documents/referrals/$(incoming().userId)) &&
+                               get(/databases/$(database)/documents/referrals/$(incoming().userId)).data.status == 'PENDING' &&
+                               getAfter(/databases/$(database)/documents/referrals/$(incoming().userId)).data.status == 'COMPLETED' &&
+                               getAfter(/databases/$(database)/documents/referrals/$(incoming().userId)).data.refereeRewardAmount == incoming().amount
+                             ) ||
+                             (
+                               txnId == 'txn_ref_referrer_' + incoming().referenceId &&
+                               exists(/databases/$(database)/documents/referrals/$(incoming().referenceId)) &&
+                               get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.referrerUserId == incoming().userId &&
+                               get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.status == 'PENDING' &&
+                               getAfter(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.status == 'COMPLETED' &&
+                               getAfter(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.referrerRewardAmount == incoming().amount
+                             )
+                           )
+                         ) ||
+                         (
+                           incoming().type == 'ORDER_DEBIT' &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().direction == 'DEBIT' &&
+                           incoming().amount > 0 &&
+                           txnId == 'txn_order_debit_' + incoming().referenceId &&
+                           existsAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)) &&
+                           getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.userId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.walletUsedAmount == incoming().amount
+                         )
+                       );
+      allow update, delete: if false;
+    }
+
+    // 13. Spin & Win Grants (Single-use per eligible DELIVERED order)
+    match /spinGrants/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId) && isSignedIn() &&
+                       isValidSpinGrant(incoming()) &&
+                       !exists(/databases/$(database)/documents/spinGrants/$(orderId)) &&
+                       incoming().orderId == orderId &&
+                       incoming().status == 'PENDING' &&
+                       incoming().rewardAmount == 0 &&
+                       (isAdmin() || incoming().userId == request.auth.uid) &&
+                       exists(/databases/$(database)/documents/orders/$(orderId)) &&
+                       get(/databases/$(database)/documents/orders/$(orderId)).data.userId == incoming().userId &&
+                       get(/databases/$(database)/documents/orders/$(orderId)).data.orderStatus == 'DELIVERED' &&
+                       !(get(/databases/$(database)/documents/orders/$(orderId)).data.paymentStatus in ['FAILED', 'REFUNDED']);
+      allow update: if isValidId(orderId) && isSignedIn() &&
+                       isValidSpinGrant(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       existing().status == 'PENDING' &&
+                       incoming().status == 'SPUN' &&
+                       incoming().userId == existing().userId &&
+                       incoming().orderId == existing().orderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().transactionId == 'txn_spin_' + orderId &&
+                       existsAfter(/databases/$(database)/documents/walletTransactions/$(incoming().transactionId));
+      allow delete: if false;
+    }
+
+    // 14. Refer & Earn Codes & Referral Tracking
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && code.matches('^[A-Z0-9]{4,24}$');
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidReferralCodeIndex(incoming()) &&
+                       incoming().code == code &&
+                       incoming().userId == request.auth.uid &&
+                       !exists(/databases/$(database)/documents/referralCodes/$(code));
+      allow update, delete: if isAdmin();
+    }
+
+    match /referrals/{refereeUserId} {
+      allow get: if isValidId(refereeUserId) && isSignedIn() &&
+                    (isOwner(refereeUserId) || existing().referrerUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(refereeUserId) && isOwner(refereeUserId) &&
+                       isValidReferralRecord(incoming()) &&
+                       !exists(/databases/$(database)/documents/referrals/$(refereeUserId)) &&
+                       incoming().refereeUserId == request.auth.uid &&
+                       incoming().referrerUserId != request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().rewardCredited == false &&
+                       incoming().referrerRewardAmount == 0 &&
+                       incoming().refereeRewardAmount == 0 &&
+                       exists(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode)) &&
+                       get(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode)).data.userId == incoming().referrerUserId;
+      allow update: if isValidId(refereeUserId) && isSignedIn() &&
+                       isValidReferralRecord(incoming()) &&
+                       incoming().referrerUserId == existing().referrerUserId &&
+                       incoming().referrerCode == existing().referrerCode &&
+                       incoming().refereeUserId == existing().refereeUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(refereeUserId) &&
+                           existing().status == 'PENDING' &&
+                           incoming().status == 'COMPLETED' &&
+                           incoming().rewardCredited == true &&
+                           incoming().refereeTxnId == 'txn_ref_referee_' + refereeUserId &&
+                           incoming().referrerTxnId == 'txn_ref_referrer_' + refereeUserId &&
+                           exists(/databases/$(database)/documents/orders/$(incoming().qualifyingOrderId)) &&
+                           get(/databases/$(database)/documents/orders/$(incoming().qualifyingOrderId)).data.userId == refereeUserId &&
+                           get(/databases/$(database)/documents/orders/$(incoming().qualifyingOrderId)).data.orderStatus == 'DELIVERED' &&
+                           !(get(/databases/$(database)/documents/orders/$(incoming().qualifyingOrderId)).data.paymentStatus in ['FAILED', 'REFUNDED']) &&
+                           existsAfter(/databases/$(database)/documents/walletTransactions/$(incoming().refereeTxnId)) &&
+                           existsAfter(/databases/$(database)/documents/walletTransactions/$(incoming().referrerTxnId))
+                         )
+                       );
       allow delete: if false;
     }
   }

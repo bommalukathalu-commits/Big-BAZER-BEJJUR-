@@ -90,6 +90,7 @@ import com.example.R
 import java.io.File
 import com.example.data.repository.AdminOpsRepository
 import com.example.data.repository.CartAndOrderRepository
+import com.example.data.repository.RewardsRepository
 import com.example.data.repository.StoreRepository
 import com.example.data.util.AdminOrderAlertHelper
 import com.example.data.util.AppLanguage
@@ -117,7 +118,10 @@ import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.ProductDetailScreen
+import com.example.ui.screens.ReferAndEarnScreen
+import com.example.ui.screens.SpinAndWinScreen
 import com.example.ui.screens.VisualSearchScreen
+import com.example.ui.screens.WalletScreen
 import com.example.ui.viewmodel.BigBazerViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -137,6 +141,9 @@ sealed interface OverlayRoute {
     data object Checkout : OverlayRoute
     data object AdminPanel : OverlayRoute
     data object VisualSearch : OverlayRoute
+    data object SpinAndWin : OverlayRoute
+    data object ReferAndEarn : OverlayRoute
+    data object Wallet : OverlayRoute
 }
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -339,6 +346,7 @@ private fun AuthenticatedStoreApp(
                     storeRepo = StoreRepository(db),
                     cartRepo = CartAndOrderRepository(db),
                     adminRepo = AdminOpsRepository(db),
+                    rewardsRepo = RewardsRepository(db),
                     currentUserId = currentUserId,
                     appContext = app.applicationContext
                 )
@@ -395,6 +403,21 @@ private fun AuthenticatedStoreApp(
     val liveNewOrders by vm.liveNewOrders.collectAsStateWithLifecycle()
     val incomingOrderAlert by vm.incomingOrderAlert.collectAsStateWithLifecycle()
     val visualSearchState by vm.visualSearchState.collectAsStateWithLifecycle()
+
+    // Spin & Win, Refer & Earn, Customer Wallet
+    val rewardSettings by vm.rewardSettings.collectAsStateWithLifecycle()
+    val wallet by vm.wallet.collectAsStateWithLifecycle()
+    val walletTransactions by vm.walletTransactions.collectAsStateWithLifecycle()
+    val userSpinGrants by vm.userSpinGrants.collectAsStateWithLifecycle()
+    val pendingSpinsCount by vm.pendingSpinsCount.collectAsStateWithLifecycle()
+    val userReferrals by vm.userReferrals.collectAsStateWithLifecycle()
+    val myAppliedReferral by vm.myAppliedReferral.collectAsStateWithLifecycle()
+    val myReferralCode by vm.myReferralCode.collectAsStateWithLifecycle()
+    val useWalletInCheckout by vm.useWalletInCheckout.collectAsStateWithLifecycle()
+    val allWallets by vm.allWallets.collectAsStateWithLifecycle()
+    val allWalletTransactions by vm.allWalletTransactions.collectAsStateWithLifecycle()
+    val allSpinGrants by vm.allSpinGrants.collectAsStateWithLifecycle()
+    val allReferrals by vm.allReferrals.collectAsStateWithLifecycle()
 
     var hasNotifPerm by remember { mutableStateOf(LocalNotificationHelper.hasNotificationPermission(context)) }
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -628,6 +651,9 @@ private fun AuthenticatedStoreApp(
                 isBusy = isBusy,
                 defaultName = userProfile?.displayName.orEmpty(),
                 defaultPhone = userProfile?.phone.orEmpty(),
+                walletBalance = wallet.balance,
+                useWalletInCheckout = useWalletInCheckout,
+                onToggleUseWallet = vm::setUseWalletInCheckout,
                 onBack = ::popOverlay,
                 onSaveAddress = vm::saveAddress,
                 onPlaceOrder = vm::placeOrder,
@@ -681,7 +707,14 @@ private fun AuthenticatedStoreApp(
                     onRecoverHiddenProducts = vm::recoverHiddenProducts,
                     onRunBackup = vm::runBackupNow,
                     onRestoreFromBackup = vm::restoreFromBackup,
-                    onUpdateShopSettings = vm::updateShopSettings
+                    onUpdateShopSettings = vm::updateShopSettings,
+                    rewardSettings = rewardSettings,
+                    allSpinGrants = allSpinGrants,
+                    allReferrals = allReferrals,
+                    allWallets = allWallets,
+                    allWalletTransactions = allWalletTransactions,
+                    onSaveRewardSettings = vm::saveRewardSettingsAdmin,
+                    onAdjustWallet = vm::adjustWalletAdmin
                 )
                 return
             } else {
@@ -713,6 +746,48 @@ private fun AuthenticatedStoreApp(
                     clearOverlays()
                     navigateToTab(MainTab.CATALOG)
                 },
+                onBack = ::popOverlay
+            )
+            return
+        }
+        OverlayRoute.SpinAndWin -> {
+            SpinAndWinScreen(
+                language = language,
+                rewardSettings = rewardSettings,
+                spinGrants = userSpinGrants,
+                walletBalance = wallet.balance,
+                isBusy = isBusy,
+                snackbarHostState = snackbarHostState,
+                onSpinOrder = vm::spinWheelForOrder,
+                onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
+                onBack = ::popOverlay
+            )
+            return
+        }
+        OverlayRoute.ReferAndEarn -> {
+            ReferAndEarnScreen(
+                language = language,
+                myReferralCode = myReferralCode,
+                rewardSettings = rewardSettings,
+                myAppliedReferral = myAppliedReferral,
+                myReferrals = userReferrals,
+                hasCompletedAnyOrder = userOrders.any { it.orderStatus == "DELIVERED" },
+                isBusy = isBusy,
+                snackbarHostState = snackbarHostState,
+                onApplyCode = vm::applyFriendReferralCode,
+                onCopyCodeSuccess = vm::showMessage,
+                onBack = ::popOverlay
+            )
+            return
+        }
+        OverlayRoute.Wallet -> {
+            WalletScreen(
+                language = language,
+                wallet = wallet,
+                transactions = walletTransactions,
+                pendingSpinsCount = pendingSpinsCount,
+                onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
+                onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
                 onBack = ::popOverlay
             )
             return
@@ -975,6 +1050,11 @@ private fun AuthenticatedStoreApp(
                         onOpenWishlist = { navigateToTab(MainTab.ACCOUNT) },
                         onReshuffleProducts = vm::reshuffleProducts,
                         onVisualSearchClick = ::openVisualSearch,
+                        walletBalance = wallet.balance,
+                        pendingSpinsCount = pendingSpinsCount,
+                        onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
+                        onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
+                        onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
                         isProductsLoading = isProductsLoading,
                         isRefreshing = isHomeRefreshing,
                         onRefresh = vm::refreshHomeFeed
@@ -1007,6 +1087,9 @@ private fun AuthenticatedStoreApp(
                         onRemoveItem = vm::removeFromCart,
                         onApplyCoupon = vm::applyCouponCode,
                         onRemoveCoupon = vm::removeCoupon,
+                        walletBalance = wallet.balance,
+                        useWalletInCheckout = useWalletInCheckout,
+                        onToggleUseWallet = vm::setUseWalletInCheckout,
                         onProceedToCheckout = { pushOverlay(OverlayRoute.Checkout) },
                         onBrowseStore = { navigateToTab(MainTab.CATALOG) }
                     )
@@ -1054,6 +1137,12 @@ private fun AuthenticatedStoreApp(
                             if (isAdmin) openAdminOrdersTab()
                         },
                         onShareApp = openAppShareDialog,
+                        walletBalance = wallet.balance,
+                        pendingSpinsCount = pendingSpinsCount,
+                        myReferralCode = myReferralCode,
+                        onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
+                        onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
+                        onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
                         availableUpdate = availableUpdate,
                         isCheckingUpdate = isCheckingUpdate,
                         onCheckForUpdates = {
