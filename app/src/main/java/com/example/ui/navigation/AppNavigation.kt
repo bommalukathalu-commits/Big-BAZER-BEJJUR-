@@ -1057,6 +1057,9 @@ private fun AuthenticatedStoreApp(
                         onOpenSpinAndWin = { pushOverlay(OverlayRoute.SpinAndWin) },
                         onOpenReferAndEarn = { pushOverlay(OverlayRoute.ReferAndEarn) },
                         onOpenWallet = { pushOverlay(OverlayRoute.Wallet) },
+                        cartBadgeCount = cartBadgeCount,
+                        onOpenCart = { navigateToTab(MainTab.CART) },
+                        onOpenAccount = { navigateToTab(MainTab.ACCOUNT) },
                         isProductsLoading = isProductsLoading,
                         isRefreshing = isHomeRefreshing,
                         onRefresh = vm::refreshHomeFeed

@@ -47,8 +47,6 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
@@ -444,13 +442,10 @@ fun ProductDetailScreen(
     val context = LocalContext.current
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
-    val reviews by reviewsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedColor by remember(product.id) { mutableStateOf(product.colors.firstOrNull().orEmpty()) }
     var selectedSize by remember(product.id) { mutableStateOf(product.sizes.firstOrNull().orEmpty()) }
     var quantity by remember(product.id) { mutableIntStateOf(1) }
-    var reviewRating by remember { mutableIntStateOf(5) }
-    var reviewText by remember { mutableStateOf("") }
     var zoomedImageUrl by remember(product.id) { mutableStateOf<String?>(null) }
     val detailListState = rememberLazyListState()
 
@@ -489,7 +484,6 @@ fun ProductDetailScreen(
                             kotlin.math.abs(it.sellingPrice - product.sellingPrice) <= product.sellingPrice * 0.5
                     }
                     .thenByDescending { it.isAvailable && it.stock > 0 }
-                    .thenByDescending { it.ratingAverage }
             )
             .take(16)
             .toList()
@@ -892,66 +886,6 @@ fun ProductDetailScreen(
                         }
                         if (pair.size == 1) {
                             Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            // Reviews & Ratings
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        "${strings.reviewsAndRatings} (${reviews.size})",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.writeReview, style = MaterialTheme.typography.titleSmall)
-                            Row {
-                                (1..5).forEach { star ->
-                                    IconButton(onClick = { reviewRating = star }) {
-                                        Icon(
-                                            imageVector = if (star <= reviewRating) Icons.Default.Star else Icons.Default.StarBorder,
-                                            contentDescription = "Star $star",
-                                            tint = Color(0xFFF59E0B)
-                                        )
-                                    }
-                                }
-                            }
-                            OutlinedTextField(
-                                value = reviewText,
-                                onValueChange = { reviewText = it },
-                                label = { Text(strings.writeReview) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Button(
-                                onClick = {
-                                    onSubmitReview(reviewRating, reviewText)
-                                    reviewText = ""
-                                },
-                                enabled = reviewText.isNotBlank()
-                            ) {
-                                Text(strings.submitReview)
-                            }
-                        }
-                    }
-
-                    reviews.forEach { r ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(r.userName, fontWeight = FontWeight.Bold)
-                                    Text("★ ${r.rating}/5", color = Color(0xFFF59E0B), fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(r.comment, style = MaterialTheme.typography.bodyMedium)
-                            }
                         }
                     }
                 }

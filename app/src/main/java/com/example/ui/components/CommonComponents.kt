@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -122,7 +123,12 @@ import com.example.data.model.Product
 import com.example.data.util.ImageProcessor
 import com.example.data.util.VideoProcessor
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.MarketDiscountStartDark
+import com.example.ui.theme.MarketDiscountStartLight
+import com.example.ui.theme.MarketHairlineDark
+import com.example.ui.theme.MarketHairlineLight
 import com.example.ui.theme.SuccessGreen
+import androidx.compose.ui.graphics.luminance
 import com.google.firebase.firestore.FirebaseFirestore
 
 val LocalAppImageLoader = compositionLocalOf<ImageLoader> {
@@ -628,11 +634,10 @@ fun categoryAccentColor(categoryId: String, iconKey: String, nameEn: String = ""
     }
 }
 
-private val ProductCardShape = RoundedCornerShape(18.dp)
-private val DiscountBadgeShape = RoundedCornerShape(bottomEnd = 12.dp)
-private val VideoBadgeShape = RoundedCornerShape(10.dp)
-private val AddBtnShape = RoundedCornerShape(10.dp)
-private val StarTintColor = Color(0xFFF59E0B)
+private val ProductCardShape = RoundedCornerShape(0.dp)
+private val VideoBadgeShape = RoundedCornerShape(8.dp)
+private val AddBtnShape = RoundedCornerShape(8.dp)
+private val DiscountStripShape = RoundedCornerShape(4.dp)
 private val OverlayBadgeBg = Color.Black.copy(alpha = 0.72f)
 
 @Composable
@@ -645,6 +650,9 @@ fun ProductCard(
     onQuickAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairlineColor = if (isDark) MarketHairlineDark else MarketHairlineLight
+    val discountStart = if (isDark) MarketDiscountStartDark else MarketDiscountStartLight
     val discount = remember(product.id, product.originalPrice, product.sellingPrice, product.discountPercent) {
         product.computedDiscountPercent()
     }
@@ -658,14 +666,11 @@ fun ProductCard(
     val displayTitle = remember(product.id, isTelugu, product.nameEn, product.nameTe) {
         product.localizedName(isTelugu)
     }
-    val ratingLabel = remember(product.reviewCount, product.ratingAverage) {
-        if (product.reviewCount > 0) "${(product.ratingAverage * 10).toInt() / 10.0}" else "New"
-    }
 
     Card(
         shape = ProductCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(0.5.dp, hairlineColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .clickable(onClick = onClick)
@@ -675,7 +680,7 @@ fun ProductCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f)
+                    .aspectRatio(0.95f)
             ) {
                 CloudProductImage(
                     imageUrl = primaryImage,
@@ -683,36 +688,25 @@ fun ProductCard(
                     decodeMaxPx = 360,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (discount > 0) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = DiscountBadgeShape,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        Text(
-                            text = "-$discount%",
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
                 IconButton(
                     onClick = onToggleWishlist,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(34.dp)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
                         .testTag("wishlist_btn_${product.id}")
                 ) {
-                    Icon(
-                        imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Wishlist",
-                        tint = if (isWishlisted) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Wishlist",
+                            tint = if (isWishlisted) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 if (hasVideo && inStock) {
                     Surface(
@@ -758,68 +752,85 @@ fun ProductCard(
                 }
             }
 
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 9.dp, vertical = 8.dp)
+            ) {
                 Text(
-                    text = product.categoryNameEn,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
+                    text = displayTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    minLines = 2
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(5.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(DiscountStripShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(discountStart, Color.Transparent)
+                            )
+                        )
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Text(
                         text = "₹${product.sellingPrice.toInt()}",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
                     )
                     if (product.originalPrice > product.sellingPrice) {
-                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "₹${product.originalPrice.toInt()}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textDecoration = TextDecoration.LineThrough
+                            textDecoration = TextDecoration.LineThrough,
+                            maxLines = 1
+                        )
+                    }
+                    if (discount > 0) {
+                        Text(
+                            text = if (isTelugu) "$discount% తగ్గింపు" else "$discount% off",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SuccessGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = StarTintColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = ratingLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        color = if (inStock)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = AddBtnShape,
+                    Text(
+                        text = product.categoryNameEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                    )
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(AddBtnShape)
+                            .background(
+                                if (inStock) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
                             .clickable(enabled = inStock, onClick = onQuickAdd)
-                            .testTag("quick_add_${product.id}")
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .testTag("quick_add_${product.id}"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (isTelugu) "+ కార్ట్" else "+ Add",
@@ -827,8 +838,7 @@ fun ProductCard(
                             fontWeight = FontWeight.Bold,
                             color = if (inStock)
                                 MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -839,6 +849,8 @@ fun ProductCard(
 
 @Composable
 fun ProductCardShimmerPlaceholder(modifier: Modifier = Modifier) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairlineColor = if (isDark) MarketHairlineDark else MarketHairlineLight
     val transition = rememberInfiniteTransition(label = "card_shimmer")
     val shift by transition.animateFloat(
         initialValue = 0f,
@@ -860,7 +872,7 @@ fun ProductCardShimmerPlaceholder(modifier: Modifier = Modifier) {
     Card(
         shape = ProductCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        border = BorderStroke(0.5.dp, hairlineColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.testTag("product_card_shimmer")
     ) {
@@ -868,34 +880,26 @@ fun ProductCardShimmerPlaceholder(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f)
+                    .aspectRatio(0.95f)
                     .background(shimmerBrush)
             )
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 10.dp)) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.45f)
-                        .height(10.dp)
+                        .fillMaxWidth(0.85f)
+                        .height(12.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(shimmerBrush)
                 )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .fillMaxWidth(0.95f)
+                        .height(22.dp)
+                        .clip(DiscountStripShape)
                         .background(shimmerBrush)
                 )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.65f)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(shimmerBrush)
-                )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -903,15 +907,15 @@ fun ProductCardShimmerPlaceholder(modifier: Modifier = Modifier) {
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(56.dp)
-                            .height(18.dp)
+                            .width(64.dp)
+                            .height(10.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(shimmerBrush)
                     )
                     Box(
                         modifier = Modifier
-                            .width(54.dp)
-                            .height(26.dp)
+                            .width(50.dp)
+                            .height(24.dp)
                             .clip(AddBtnShape)
                             .background(shimmerBrush)
                     )
