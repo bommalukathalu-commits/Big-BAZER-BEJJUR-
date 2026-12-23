@@ -611,6 +611,9 @@ private fun AuthenticatedStoreApp(
                         isWishlisted = wishlist.any { it.productId == product.id },
                         wishlistIds = wishlist.map { it.productId }.toSet(),
                         whatsappNumber = shopSettings.whatsappNumber,
+                        deliveryAddress = shopSettings.shopAddress,
+                        estimatedDeliveryDays = shopSettings.estimatedDeliveryDays.ifBlank { "Same-Day Local Delivery" },
+                        cartBadgeCount = cartItems.sumOf { it.quantity }.toInt(),
                         reviewsFlow = vm.observeReviews(product.id),
                         onBack = ::popOverlay,
                         onRecordViewed = vm::recordRecentlyViewed,
@@ -634,6 +637,18 @@ private fun AuthenticatedStoreApp(
                                 qrContent = APP_SHARE_LINK,
                                 shareMessage = "Check out $pName for ₹${prod.sellingPrice.toInt()} on $storeTitle! Download app: $APP_SHARE_LINK"
                             )
+                        },
+                        onSearchClick = {
+                            clearOverlays()
+                            navigateToTab(MainTab.CATALOG)
+                        },
+                        onCartClick = {
+                            clearOverlays()
+                            navigateToTab(MainTab.CART)
+                        },
+                        onOpenOrders = {
+                            clearOverlays()
+                            navigateToTab(MainTab.ORDERS)
                         }
                     )
                 }

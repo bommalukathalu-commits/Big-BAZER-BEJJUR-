@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,8 +21,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,18 +42,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +73,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -78,14 +95,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Category
 import com.example.data.model.Product
@@ -100,7 +121,21 @@ import com.example.ui.components.ProductVideoPlayer
 import com.example.ui.components.ZoomableProductImageDialog
 import com.example.ui.i18n.getStrings
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.MarketAccentDark
+import com.example.ui.theme.MarketAccentLight
+import com.example.ui.theme.MarketAccentSoftDark
+import com.example.ui.theme.MarketAccentSoftLight
+import com.example.ui.theme.MarketDiscountStartDark
+import com.example.ui.theme.MarketDiscountStartLight
+import com.example.ui.theme.MarketHairlineDark
+import com.example.ui.theme.MarketHairlineLight
+import com.example.ui.theme.MarketStripBgDark
+import com.example.ui.theme.MarketStripBgLight
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.WarningAmber
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -430,6 +465,9 @@ fun ProductDetailScreen(
     isWishlisted: Boolean,
     wishlistIds: Set<String> = emptySet(),
     whatsappNumber: String = "",
+    deliveryAddress: String = "",
+    estimatedDeliveryDays: String = "Same-Day Local Delivery",
+    cartBadgeCount: Int = 0,
     reviewsFlow: Flow<List<ProductReview>>,
     onBack: () -> Unit,
     onRecordViewed: (String) -> Unit,
@@ -437,17 +475,52 @@ fun ProductDetailScreen(
     onAddToCart: (Product, Int, String, String, Boolean) -> Unit,
     onSubmitReview: (Int, String) -> Unit,
     onProductClick: (String) -> Unit,
-    onShareProduct: (Product) -> Unit = {}
+    onShareProduct: (Product) -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    onCartClick: () -> Unit = {},
+    onOpenOrders: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isTelugu = language == AppLanguage.TELUGU
     val strings = getStrings(language)
+    val reviews by reviewsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val marketAccent = if (isDark) MarketAccentDark else MarketAccentLight
+    val marketAccentSoft = if (isDark) MarketAccentSoftDark else MarketAccentSoftLight
+    val marketStripBg = if (isDark) MarketStripBgDark else MarketStripBgLight
+    val discountStart = if (isDark) MarketDiscountStartDark else MarketDiscountStartLight
+    val hairlineColor = if (isDark) MarketHairlineDark else MarketHairlineLight
+    val pageSurface = if (isDark) MaterialTheme.colorScheme.background else Color.White
+    val sectionGapColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color(0xFFF3F1F6)
 
     var selectedColor by remember(product.id) { mutableStateOf(product.colors.firstOrNull().orEmpty()) }
     var selectedSize by remember(product.id) { mutableStateOf(product.sizes.firstOrNull().orEmpty()) }
     var quantity by remember(product.id) { mutableIntStateOf(1) }
     var zoomedImageUrl by remember(product.id) { mutableStateOf<String?>(null) }
+    var showReviewDialog by remember { mutableStateOf(false) }
     val detailListState = rememberLazyListState()
+
+    val shortTown = remember(deliveryAddress) {
+        val raw = deliveryAddress.trim()
+        if (raw.isNotBlank()) raw.take(30) else "Bejjur - 504299"
+    }
+    val inStock = product.stock > 0 && product.isAvailable
+    val discount = product.computedDiscountPercent()
+
+    val reviewCount = reviews.size
+    val avgRating = remember(reviews) {
+        if (reviews.isEmpty()) 0.0 else (reviews.sumOf { it.rating }.toDouble() / reviews.size)
+    }
+    val avgFormatted = remember(avgRating) { String.format(Locale.US, "%.1f", avgRating) }
+    val ratingBuckets = remember(reviews) {
+        IntArray(6).also { arr ->
+            reviews.forEach { r ->
+                val star = r.rating.toInt().coerceIn(1, 5)
+                arr[star]++
+            }
+        }
+    }
 
     if (zoomedImageUrl != null) {
         ZoomableProductImageDialog(
@@ -455,6 +528,55 @@ fun ProductDetailScreen(
             title = product.localizedName(isTelugu),
             subtitle = "₹${product.sellingPrice.toInt()} • ${product.categoryNameEn}",
             onDismiss = { zoomedImageUrl = null }
+        )
+    }
+
+    if (showReviewDialog) {
+        var reviewRating by remember { mutableIntStateOf(5) }
+        var reviewText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showReviewDialog = false },
+            title = { Text(strings.writeReview, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                        (1..5).forEach { star ->
+                            IconButton(onClick = { reviewRating = star }) {
+                                Icon(
+                                    imageVector = if (star <= reviewRating) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = "Star $star",
+                                    tint = if (star <= reviewRating) SuccessGreen else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reviewText,
+                        onValueChange = { reviewText = it },
+                        label = { Text(if (isTelugu) "మీ అభిప్రాయం రాయండి" else "Share your experience") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSubmitReview(reviewRating, reviewText)
+                        showReviewDialog = false
+                    },
+                    enabled = reviewText.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = marketAccent)
+                ) {
+                    Text(strings.submitReview, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReviewDialog = false }) {
+                    Text(if (isTelugu) "రద్దు" else "Cancel")
+                }
+            }
         )
     }
 
@@ -488,68 +610,192 @@ fun ProductDetailScreen(
             .take(16)
             .toList()
     }
-    val sameCategoryOrTop = remember(similar) { similar.take(8) }
-    val moreGridProducts = remember(similar, sameCategoryOrTop) {
-        val topIds = sameCategoryOrTop.map { it.id }.toSet()
-        val extra = similar.filterNot { it.id in topIds }
-        if (extra.isNotEmpty()) extra else similar
-    }
     val images = product.resolvedImageUrls().ifEmpty { listOf("") }
     val pagerState = rememberPagerState(pageCount = { images.size })
     LaunchedEffect(product.id) {
         pagerState.scrollToPage(0)
     }
-    val discount = product.computedDiscountPercent()
 
     Scaffold(
+        containerColor = pageSurface,
         topBar = {
-            TopAppBar(
-                title = { Text(product.localizedName(isTelugu), maxLines = 1) },
-                navigationIcon = {
+            Surface(
+                color = pageSurface,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("detail_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { onShareProduct(product) },
-                        modifier = Modifier.testTag("detail_share_qr_btn")
-                    ) {
                         Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = strings.shareWithQr
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = { onToggleWishlist(product) }) {
-                        Icon(
-                            imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Wishlist",
-                            tint = if (isWishlisted) ErrorRed else MaterialTheme.colorScheme.onSurface
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onSearchClick, modifier = Modifier.testTag("detail_search_btn")) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(onClick = { onToggleWishlist(product) }, modifier = Modifier.testTag("detail_header_wishlist_btn")) {
+                            Icon(
+                                imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Wishlist",
+                                tint = if (isWishlisted) marketAccent else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(onClick = onCartClick, modifier = Modifier.testTag("detail_cart_btn")) {
+                            BadgedBox(
+                                badge = {
+                                    if (cartBadgeCount > 0) {
+                                        Badge(containerColor = marketAccent) {
+                                            Text("$cartBadgeCount", color = Color.White)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ShoppingCart,
+                                    contentDescription = strings.navCart,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
-            )
+            }
+        },
+        bottomBar = {
+            Surface(
+                color = pageSurface,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    HorizontalDivider(thickness = 0.7.dp, color = hairlineColor)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onAddToCart(product, quantity, selectedColor, selectedSize, false) },
+                            enabled = inStock,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.3.dp, if (inStock) marketAccent else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("detail_add_to_cart_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ShoppingCart,
+                                contentDescription = null,
+                                tint = if (inStock) marketAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = strings.addToCart,
+                                color = if (inStock) marketAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Button(
+                            onClick = { onAddToCart(product, quantity, selectedColor, selectedSize, true) },
+                            enabled = inStock,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = marketAccent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("detail_buy_now_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DoubleArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = strings.buyNow,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
         LazyColumn(
             state = detailListState,
             modifier = Modifier
                 .fillMaxSize()
+                .background(pageSurface)
                 .padding(padding),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // Swipeable Image Gallery & Product Video Player
-            item {
+            // 1. Soft Lavender Delivery Location Strip
+            item(key = "detail_location_strip") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(marketStripBg)
+                        .clickable(onClick = onOpenOrders)
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = marketAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isTelugu) "డెలివరీ: $shortTown" else "Delivering to $shortTown",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // 2. Swipeable Image Gallery & Optional Video Player + Magenta Dot Indicators
+            item(key = "detail_image_gallery") {
                 val productVideoUrl = product.resolvedVideoUrl()
                 var showVideoPlayer by remember(product.id) { mutableStateOf(false) }
 
-                Column {
+                Column(modifier = Modifier.fillMaxWidth().background(pageSurface)) {
                     if (!productVideoUrl.isNullOrBlank()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilterChip(
@@ -579,13 +825,14 @@ fun ProductDetailScreen(
                             loadingText = strings.loadingVideo,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(300.dp)
+                                .height(360.dp)
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(300.dp)
+                                .height(360.dp)
+                                .background(pageSurface)
                         ) {
                             HorizontalPager(
                                 state = pagerState,
@@ -599,55 +846,52 @@ fun ProductDetailScreen(
                                     decodeMaxPx = 900,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .clickable(enabled = img.isNotBlank()) { zoomedImageUrl = img }
                                 )
                             }
                             if (images.getOrNull(pagerState.currentPage)?.isNotBlank() == true) {
                                 Surface(
-                                    color = Color.Black.copy(alpha = 0.52f),
-                                    shape = RoundedCornerShape(12.dp),
+                                    color = pageSurface.copy(alpha = 0.9f),
+                                    shape = CircleShape,
+                                    shadowElevation = 2.dp,
+                                    border = BorderStroke(0.8.dp, hairlineColor),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(10.dp)
+                                        .padding(12.dp)
                                         .clickable {
                                             val img = images.getOrNull(pagerState.currentPage).orEmpty()
                                             if (img.isNotBlank()) zoomedImageUrl = img
                                         }
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(Icons.Default.ZoomIn, contentDescription = "Zoom", tint = Color.White, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isTelugu) "పెద్దగా చూడండి" else "Tap to Zoom",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall
+                                    Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.ZoomIn,
+                                            contentDescription = "Zoom",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
                             }
                         }
+
                         if (images.size > 1) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.Center
+                                    .padding(top = 10.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 repeat(images.size) { idx ->
+                                    val selected = pagerState.currentPage == idx
                                     Box(
                                         modifier = Modifier
-                                            .padding(horizontal = 4.dp)
-                                            .size(if (pagerState.currentPage == idx) 10.dp else 7.dp)
+                                            .padding(horizontal = 3.dp)
+                                            .width(if (selected) 16.dp else 7.dp)
+                                            .height(5.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                if (pagerState.currentPage == idx)
-                                                    MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                            )
+                                            .background(if (selected) marketAccent else hairlineColor)
                                     )
                                 }
                             }
@@ -656,98 +900,206 @@ fun ProductDetailScreen(
                 }
             }
 
-            // Pricing & Info
-            item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            // 3. Title + Stacked Wishlist/Share + Price + Mint Offer Strip + Rating Pill
+            item(key = "detail_price_block") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pageSurface)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "${product.categoryNameEn} • ID: ${product.sku}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
                         Text(
-                            text = if (product.stock > 0 && product.isAvailable)
-                                "${strings.inStock} (${product.stock})"
-                            else strings.outOfStock,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (product.stock > 0 && product.isAvailable) SuccessGreen else ErrorRed
+                            text = product.localizedName(isTelugu),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(top = 4.dp)
                         )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = product.localizedName(isTelugu),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "₹${product.sellingPrice.toInt()}",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (product.originalPrice > product.sellingPrice) {
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "₹${product.originalPrice.toInt()}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textDecoration = TextDecoration.LineThrough
-                            )
-                        }
-                        if (discount > 0) {
-                            Spacer(Modifier.width(10.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(8.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onToggleWishlist(product) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("detail_wishlist_stack_btn")
                             ) {
+                                Icon(
+                                    imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = strings.wishlist,
+                                    tint = if (isWishlisted) marketAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
                                 Text(
-                                    text = "$discount${strings.offPercent}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    text = if (isTelugu) "సేవ్" else "Wishlist",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onShareProduct(product) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("detail_share_qr_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = strings.shareWithQr,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = if (isTelugu) "షేర్" else "Share",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp
                                 )
                             }
                         }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "₹${product.sellingPrice.toInt()}",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (product.originalPrice > product.sellingPrice) {
+                            Text(
+                                text = "₹${product.originalPrice.toInt()}",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textDecoration = TextDecoration.LineThrough,
+                                modifier = Modifier.padding(bottom = 3.dp)
+                            )
+                        }
+                        if (discount > 0) {
+                            Text(
+                                text = if (isTelugu) "$discount% తగ్గింపు" else "$discount% off",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SuccessGreen,
+                                modifier = Modifier.padding(bottom = 3.dp)
+                            )
+                        }
+                    }
+
+                    // Soft Mint Offer Banner (UPI / COD / Wallet)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Brush.horizontalGradient(listOf(discountStart, Color.Transparent)))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalOffer,
+                            contentDescription = null,
+                            tint = SuccessGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isTelugu)
+                                "UPI & క్యాష్ ఆన్ డెలివరీ అందుబాటులో ఉంది"
+                            else
+                                "UPI & Cash on Delivery available at checkout",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Real Rating Pill (strictly shown only if real reviews exist) + Stock Status
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (reviewCount > 0) {
+                            Surface(
+                                color = SuccessGreen,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = avgFormatted,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "($reviewCount)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            color = if (inStock) SuccessGreen.copy(alpha = 0.12f) else ErrorRed.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = if (inStock)
+                                    "${strings.inStock} (${product.stock})"
+                                else strings.outOfStock,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (inStock) SuccessGreen else ErrorRed,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Text(
+                            text = "${product.categoryNameEn} • ${product.sku}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
-            // Color & Size Selectors + Quantity + CTA
-            item {
+            // 4. Variant Selectors (Size / Color / Quantity)
+            item(key = "detail_variants_block") {
+                Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(sectionGapColor))
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pageSurface)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (product.colors.isNotEmpty()) {
-                        Text(strings.selectColor, style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            product.colors.forEach { color ->
-                                FilterChip(
-                                    selected = selectedColor == color,
-                                    onClick = { selectedColor = color },
-                                    label = { Text(color) }
-                                )
-                            }
-                        }
-                    }
                     if (product.sizes.isNotEmpty()) {
-                        Text(strings.selectSize, style = MaterialTheme.typography.titleSmall)
+                        Text(strings.selectSize, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             product.sizes.forEach { size ->
                                 FilterChip(
@@ -758,54 +1110,407 @@ fun ProductDetailScreen(
                             }
                         }
                     }
-
+                    if (product.colors.isNotEmpty()) {
+                        Text(strings.selectColor, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            product.colors.forEach { color ->
+                                FilterChip(
+                                    selected = selectedColor == color,
+                                    onClick = { selectedColor = color },
+                                    label = { Text(color) }
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { if (quantity > 1) quantity-- },
-                            enabled = quantity > 1
-                        ) { Text("-") }
                         Text(
-                            text = "$quantity",
+                            text = if (isTelugu) "పరిమాణం (Qty)" else "Quantity",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { if (quantity > 1) quantity-- },
+                                enabled = quantity > 1,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("-") }
+                            Text(
+                                text = "$quantity",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            OutlinedButton(
+                                onClick = { if (quantity < product.stock) quantity++ },
+                                enabled = quantity < product.stock,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("+") }
+                        }
+                    }
+                }
+            }
+
+            // 5. Product Details / Description & Specs
+            item(key = "detail_description_block") {
+                Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(sectionGapColor))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pageSurface)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isTelugu) "ప్రొడక్ట్ వివరాలు" else "Product Details",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = product.localizedDescription(isTelugu).ifBlank { product.nameEn },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (product.specifications.isNotBlank()) {
+                        HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 6.dp))
+                        Text(strings.specifications, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = product.specifications,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 6. Customer Ratings & Reviews (Exact Screenshot 1 design — 100% REAL Firestore data!)
+            item(key = "detail_reviews_block") {
+                Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(sectionGapColor))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pageSurface)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isTelugu) "కస్టమర్ రేటింగ్స్ & సమీక్షలు" else "Customer Ratings & Reviews",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        OutlinedButton(
-                            onClick = { if (quantity < product.stock) quantity++ },
-                            enabled = quantity < product.stock
-                        ) { Text("+") }
+                        TextButton(
+                            onClick = { showReviewDialog = true },
+                            modifier = Modifier.testTag("detail_write_review_btn")
+                        ) {
+                            Text(
+                                text = strings.writeReview,
+                                color = marketAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { onAddToCart(product, quantity, selectedColor, selectedSize, false) },
-                            enabled = product.stock > 0 && product.isAvailable,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("detail_add_to_cart_btn")
+                        // Left Green Rating Summary Card
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, hairlineColor),
+                            color = pageSurface,
+                            modifier = Modifier.width(108.dp)
                         ) {
-                            Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.addToCart)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (reviewCount > 0) SuccessGreen else MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = if (reviewCount > 0) avgFormatted else "—",
+                                            color = if (reviewCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = if (reviewCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "$reviewCount ${if (isTelugu) "సమీక్షలు" else "reviews"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
-                        Button(
-                            onClick = { onAddToCart(product, quantity, selectedColor, selectedSize, true) },
-                            enabled = product.stock > 0 && product.isAvailable,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("detail_buy_now_btn")
+
+                        // Right 5 Breakdown Progress Bars
+                        val barLabels = if (isTelugu) {
+                            listOf(
+                                Triple(5, "అద్భుతం", SuccessGreen),
+                                Triple(4, "బాగుంది", Color(0xFF10B981)),
+                                Triple(3, "పరవాలేదు", WarningAmber),
+                                Triple(2, "తక్కువ", Color(0xFFF97316)),
+                                Triple(1, "బాగాలేదు", ErrorRed)
+                            )
+                        } else {
+                            listOf(
+                                Triple(5, "Very Good", SuccessGreen),
+                                Triple(4, "Good", Color(0xFF10B981)),
+                                Triple(3, "Ok-Ok", WarningAmber),
+                                Triple(2, "Bad", Color(0xFFF97316)),
+                                Triple(1, "Very Bad", ErrorRed)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(strings.buyNow)
+                            barLabels.forEach { (star, label, barColor) ->
+                                val count = ratingBuckets[star]
+                                val frac = if (reviewCount > 0) count.toFloat() / reviewCount.toFloat() else 0f
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.width(62.dp),
+                                        maxLines = 1
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        color = barColor,
+                                        trackColor = hairlineColor,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(5.dp)
+                                            .clip(CircleShape)
+                                    )
+                                    Text(
+                                        text = "$count",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (reviews.isEmpty()) {
+                        Text(
+                            text = if (isTelugu)
+                                "ఇంకా సమీక్షలు లేవు. మొదటి సమీక్ష రాయండి!"
+                            else
+                                "No reviews yet. Be the first customer to review this product!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        HorizontalDivider(color = hairlineColor)
+                        reviews.take(5).forEach { r ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val starInt = r.rating.toInt()
+                                    Surface(
+                                        color = if (starInt >= 4) SuccessGreen else if (starInt == 3) WarningAmber else ErrorRed,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "$starInt",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp
+                                            )
+                                            Spacer(Modifier.width(2.dp))
+                                            Icon(
+                                                imageVector = Icons.Default.Star,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = when (starInt) {
+                                            5 -> if (isTelugu) "అద్భుతం" else "Very Good"
+                                            4 -> if (isTelugu) "బాగుంది" else "Good"
+                                            3 -> if (isTelugu) "పరవాలేదు" else "Ok-Ok"
+                                            2 -> if (isTelugu) "తక్కువ" else "Bad"
+                                            else -> if (isTelugu) "బాగాలేదు" else "Very Bad"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val dateSec = r.createdAt?.seconds ?: 0L
+                                    if (dateSec > 0L) {
+                                        val formatted = remember(dateSec) {
+                                            runCatching {
+                                                SimpleDateFormat("dd MMM, yyyy", Locale.getDefault()).format(Date(dateSec * 1000L))
+                                            }.getOrDefault("")
+                                        }
+                                        if (formatted.isNotBlank()) {
+                                            Text(
+                                                text = "• $formatted",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = r.comment,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "~ ${r.userName.ifBlank { "Customer" }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(top = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Delivery Info & 2-Column Trust Bar (STRICTLY NO "7-8 days return" badge!)
+            item(key = "detail_delivery_and_trust") {
+                Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(sectionGapColor))
+                Column(modifier = Modifier.fillMaxWidth().background(pageSurface)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalShipping,
+                                contentDescription = null,
+                                tint = marketAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (isTelugu) "డెలివరీ: $estimatedDeliveryDays" else "Delivery: $estimatedDeliveryDays",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = shortTown,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenOrders,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, marketAccent),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = if (isTelugu) "ఆర్డర్లు" else "Orders",
+                                color = marketAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 0.8.dp, color = hairlineColor)
+
+                    // Trust Strip: ONLY Lowest Price + Cash on Delivery (NO 7-day Return!)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(marketStripBg.copy(alpha = 0.55f))
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalOffer,
+                                contentDescription = null,
+                                tint = SuccessGreen,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = if (isTelugu) "తక్కువ ధర" else "Lowest Price",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(36.dp)
+                                .background(hairlineColor)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Payments,
+                                contentDescription = null,
+                                tint = SuccessGreen,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = if (isTelugu) "క్యాష్ ఆన్ డెలివరీ" else "Cash on Delivery",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
 
@@ -817,99 +1522,39 @@ fun ProductDetailScreen(
                                 val url = "https://wa.me/$cleanWaPhone?text=${java.net.URLEncoder.encode(msg, "UTF-8")}"
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                                 .height(48.dp)
                                 .testTag("detail_ask_whatsapp_btn")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(strings.askOnWhatsapp)
+                            Text(strings.askOnWhatsapp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
 
-            // Description & Specs
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(strings.description, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = product.localizedDescription(isTelugu).ifBlank { product.nameEn },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        if (product.specifications.isNotBlank()) {
-                            HorizontalDivider()
-                            Text(strings.specifications, style = MaterialTheme.typography.titleMedium)
-                            Text(product.specifications, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-
-            // Similar Products Grid right after Description (scrolls vertically, no sideways scroll)
-            if (sameCategoryOrTop.isNotEmpty()) {
-                item {
+            // 8. PEOPLE ALSO VIEWED 2-Column Edge-to-Edge Product Grid
+            if (similar.isNotEmpty()) {
+                item(key = "people_also_viewed_header") {
+                    Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(sectionGapColor))
                     Text(
-                        text = strings.similarProducts,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp)
+                        text = if (isTelugu) "మీకు నచ్చే ఇతర వస్తువులు" else "PEOPLE ALSO VIEWED",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(pageSurface)
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
                     )
                 }
-                val simRows = sameCategoryOrTop.chunked(2)
+                val simRows = similar.chunked(2)
                 items(simRows.size, key = { idx -> "sim_row_$idx" }) { rowIdx ->
                     val pair = simRows[rowIdx]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        pair.forEach { p ->
-                            ProductCard(
-                                product = p,
-                                isTelugu = isTelugu,
-                                isWishlisted = p.id in wishlistIds,
-                                onClick = { onProductClick(p.id) },
-                                onToggleWishlist = { onToggleWishlist(p) },
-                                onQuickAdd = { onAddToCart(p, 1, "", "", false) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            // Meesho / Amazon-style 2-Column More Related Products Grid
-            if (moreGridProducts.isNotEmpty()) {
-                item {
-                    Text(
-                        text = strings.moreLikeThis,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-                val rows = moreGridProducts.chunked(2)
-                items(rows.size, key = { idx -> "more_row_$idx" }) { rowIdx ->
-                    val pair = rows[rowIdx]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { p ->
                             ProductCard(
                                 product = p,
